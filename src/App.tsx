@@ -1,0 +1,763 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CalendarCheck2,
+  CalendarPlus,
+  Home,
+  LogOut,
+  MapPin,
+  Scissors,
+  Sparkles,
+} from 'lucide-react';
+import { BookingConfirmationModal } from './components/BookingConfirmationModal';
+import { DanielAiSheet } from './components/DanielAiSheet';
+import { BarbershopCatalog, DateUtils } from './data/catalog';
+import { t } from './data/localization';
+import {
+  ClientProfileStore,
+  LocalAiHistoryStore,
+  LocalBookingsStore,
+  LocalReferralStore,
+} from './data/storage';
+import { AppointmentsScreen } from './screens/AppointmentsScreen';
+import { AuthScreen } from './screens/AuthScreen';
+import { BookingScreen } from './screens/BookingScreen';
+import { ContactScreen } from './screens/ContactScreen';
+import { HomeScreen } from './screens/HomeScreen';
+import { StudioScreen } from './screens/StudioScreen';
+import type {
+  AiHistoryRecord,
+  AppLanguage,
+  AppRoute,
+  BookedSlot,
+  Booking,
+  BookingFormState,
+  ReferralEvent,
+  ReferralProfile,
+} from './types';
+
+function initialBookableDate(): string {
+  const upcoming = DateUtils.upcomingOpenDates(1, 'ES');
+  return upcoming[0]?.iso ?? DateUtils.todayIso();
+}
+
+export function App() {
+  const [language, setLanguage] = useState<AppLanguage>('ES');
+  const [route, setRoute] = useState<AppRoute>('home');
+  const [profile, setProfile] = useState(() => ClientProfileStore.load());
+  const [isSignedIn, setIsSignedIn] = useState(() => ClientProfileStore.isPhoneSessionActive());
+
+  const userId = useMemo(() => ClientProfileStore.getUserId(profile), [profile]);
+
+  const [bookings, setBookings] = useState<Booking[]>(() =>
+    LocalBookingsStore.getForUser(ClientProfileStore.getUserId(ClientProfileStore.load()))
+  );
+  const [serverSlots, setServerSlots] = useState<BookedSlot[]>([]);
+  const [isLoadingSlots, setIsLoadingSlots] = useState(false);
+
+  const [referralProfile, setReferralProfile] = useState<ReferralProfile>(() =>
+    LocalReferralStore.ensureProfile(userId, profile.phone)
+  );
+  const [referralEvents, setReferralEvents] = useState<ReferralEvent[]>(() =>
+    LocalReferralStore.getEvents(userId)
+  );
+  const [aiHistory, setAiHistory] = useState<AiHistoryRecord[]>(() =>
+    LocalAiHistoryStore.getAll(userId)
+  );
+
+  const [userCoords, setUserCoords] = useState<[number, number] | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  // Daniel AI Drawer state
+  const [danielOpen, setDanielOpen] = useState(false);
+  const [danielPrompt, setDanielPrompt] = useState<string | null>(null);
+  const [danielMapsFlag, setDanielMapsFlag] = useState(false);
+
+  // Booking form state
+  const [form, setForm] = useState<BookingFormState>(() => ({
+    clientName: ClientProfileStore.load().name,
+    clientPhone: ClientProfileStore.load().phone,
+    selectedService: BarbershopCatalog.services[0].name,
+    selectedBarber: BarbershopCatalog.BARBER_ANY,
+    selectedDate: initialBookableDate(),
+    selectedTime: '',
+    notes: '',
+    referralCodeInput: '',
+    appliedReferralCode: null,
+    redeemPointsSelected: false,
+    discountUsd: 0,
+    referralFeedback: null,
+    referralError: null,
+    isSubmitting: false,
+    errorMessage: null,
+    confirmedBooking: null,
+  }));
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const copyText = useCallback(
+    (text: string, label?: string) => {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(text)
+          .then(() =>
+            showToast(label || t(language, 'Copiado al portapapeles', 'Copied to clipboard'))
+          )
+          .catch(() =>
+            showToast(t(language, 'No se pudo copiar automáticamente', 'Could not copy'))
+          );
+      } else {
+        showToast(t(language, 'Portapapeles no disponible', 'Clipboard unavailable'));
+      }
+    },
+    [language, showToast]
+  );
+
+  // Refresh user-scoped local state when userId changes
+  useEffect(() => {
+    setBookings(LocalBookingsStore.getForUser(userId));
+    setReferralProfile(LocalReferralStore.ensureProfile(userId, profile.phone));
+    setReferralEvents(LocalReferralStore.getEvents(userId));
+    setAiHistory(LocalAiHistoryStore.getAll(userId));
+  }, [userId, profile.phone]);
+
+  // Fetch booked slots from Express server for selectedDate
+  const refreshSlotsForDate = useCallback(async (dateIso: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+      setServerSlots([]);
+      return;
+    }
+    setIsLoadingSlots(true);
+    try {
+      const res = await fetch(`/api/slots?date=${encodeURIComponent(dateIso)}`);
+      if (res.ok) {
+        const data = (await res.json()) as { bookedSlots?: BookedSlot[] };
+        setServerSlots(Array.isArray(data.bookedSlots) ? data.bookedSlots : []);
+      }
+    } catch {
+      // Offline / local fallback still works via LocalBookingsStore
+    } finally {
+      setIsLoadingSlots(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isSignedIn) {
+      void refreshSlotsForDate(form.selectedDate);
+    }
+  }, [isSignedIn, form.selectedDate, refreshSlotsForDate]);
+
+  // Merge server slots + local pending slots (deduped by slotId)
+  const mergedSlotsForDate = useMemo(() => {
+    const localSlots = LocalBookingsStore.getPendingSlotsForDate(form.selectedDate);
+    const byId = new Map<string, BookedSlot>();
+    for (const s of serverSlots) byId.set(s.id, s);
+    for (const s of localSlots) byId.set(s.id, s);
+    for (const b of bookings) {
+      if (b.date === form.selectedDate && b.status === 'pending') {
+        byId.set(b.slotId, {
+          id: b.slotId,
+          userId: b.userId,
+          bookingId: b.id,
+          date: b.date,
+          time: b.time,
+          barber: b.barber,
+        });
+      }
+    }
+    return Array.from(byId.values());
+  }, [serverSlots, form.selectedDate, bookings]);
+
+  const handleSignIn = (phone: string, name: string) => {
+    const saved = ClientProfileStore.save(name, phone, true);
+    setProfile(saved);
+    setIsSignedIn(true);
+    setForm((prev) => ({
+      ...prev,
+      clientPhone: saved.phone,
+      clientName: saved.name || prev.clientName,
+    }));
+    showToast(t(language, 'Sesión iniciada', 'Signed in'));
+  };
+
+  const handleSignOut = () => {
+    ClientProfileStore.setPhoneSessionActive(false);
+    setIsSignedIn(false);
+    setRoute('home');
+  };
+
+  const updateForm = (patch: Partial<BookingFormState>) => {
+    setForm((prev) => ({ ...prev, ...patch, errorMessage: null }));
+  };
+
+  const handleApplyReferralCode = () => {
+    const check = LocalReferralStore.validateFriendCode(userId, form.referralCodeInput);
+    if (!check.valid) {
+      setForm((prev) => ({
+        ...prev,
+        referralError: t(language, check.reasonEs, check.reasonEn),
+        referralFeedback: null,
+      }));
+      return;
+    }
+    setForm((prev) => ({
+      ...prev,
+      appliedReferralCode: check.normalizedCode,
+      referralCodeInput: check.normalizedCode,
+      redeemPointsSelected: false,
+      discountUsd: check.discountUsd,
+      referralError: null,
+      referralFeedback: t(
+        language,
+        `Código ${check.normalizedCode} aplicado (-$${check.discountUsd} USD).`,
+        `Code ${check.normalizedCode} applied (-$${check.discountUsd} USD).`
+      ),
+    }));
+  };
+
+  const handleClearReferralCode = () => {
+    setForm((prev) => ({
+      ...prev,
+      appliedReferralCode: null,
+      referralCodeInput: '',
+      discountUsd: prev.redeemPointsSelected ? BarbershopCatalog.REFERRAL_DISCOUNT_USD : 0,
+      referralFeedback: null,
+      referralError: null,
+    }));
+  };
+
+  const handleToggleRedeemPoints = () => {
+    setForm((prev) => {
+      const nextRedeem = !prev.redeemPointsSelected;
+      return {
+        ...prev,
+        redeemPointsSelected: nextRedeem,
+        appliedReferralCode: nextRedeem ? null : prev.appliedReferralCode,
+        discountUsd: nextRedeem ? BarbershopCatalog.REFERRAL_DISCOUNT_USD : 0,
+        referralError: null,
+        referralFeedback: nextRedeem
+          ? t(
+              language,
+              `Canje activo: -${BarbershopCatalog.POINTS_REDEMPTION_COST} pts (-$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD).`,
+              `Points redemption active: -${BarbershopCatalog.POINTS_REDEMPTION_COST} pts (-$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD).`
+            )
+          : null,
+      };
+    });
+  };
+
+  const handleSubmitBooking = async () => {
+    const svc = BarbershopCatalog.serviceByName(form.selectedService);
+    if (!svc) {
+      updateForm({ errorMessage: t(language, 'Elige un servicio válido.', 'Choose a valid service.') });
+      return;
+    }
+    if (!DateUtils.isValidBookableDate(form.selectedDate)) {
+      updateForm({
+        errorMessage: t(
+          language,
+          'Elige una fecha válida de lunes a sábado.',
+          'Choose a valid date (Monday through Saturday).'
+        ),
+      });
+      return;
+    }
+    if (!form.selectedTime) {
+      updateForm({
+        errorMessage: t(language, 'Selecciona un horario disponible.', 'Select an available time slot.'),
+      });
+      return;
+    }
+
+    const cleanPhone = form.clientPhone.trim();
+    const digits = cleanPhone.replace(/\D/g, '');
+    const cleanName = form.clientName.trim() || (digits.length >= 4 ? `Cliente ${digits.slice(-4)}` : '');
+
+    if (!cleanName && digits.length < 7) {
+      updateForm({
+        errorMessage: t(
+          language,
+          'Ingresa tu nombre o teléfono (mínimo 7 dígitos).',
+          'Enter your name or a valid phone number (7+ digits).'
+        ),
+      });
+      return;
+    }
+
+    setForm((prev) => ({ ...prev, isSubmitting: true, errorMessage: null }));
+
+    try {
+      const res = await fetch('/api/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId,
+          name: cleanName,
+          phone: cleanPhone,
+          service: svc.name,
+          barber: form.selectedBarber,
+          date: form.selectedDate,
+          time: form.selectedTime,
+          notes: form.notes.trim(),
+          promoCode: form.redeemPointsSelected
+            ? `PTS-${BarbershopCatalog.POINTS_REDEMPTION_COST}`
+            : form.appliedReferralCode || undefined,
+          discountUsd: form.discountUsd,
+        }),
+      });
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        booking?: {
+          id: string;
+          userId?: string;
+          name: string;
+          phone?: string;
+          service: string;
+          barber: string;
+          anyBarber?: boolean;
+          date: string;
+          time: string;
+          price: number;
+          duration: string;
+          status: 'pending' | 'cancelled';
+          slotId: string;
+          notes?: string;
+          promoCode?: string;
+          discountUsd?: number;
+          createdAt: string;
+        };
+        error?: string;
+      };
+
+      if (!res.ok || !payload.booking) {
+        throw new Error(payload.error || `HTTP ${res.status}`);
+      }
+
+      const sb = payload.booking;
+      const savedBooking: Booking = {
+        id: sb.id,
+        userId,
+        clientName: sb.name,
+        clientPhone: sb.phone,
+        serviceName: sb.service,
+        barber: sb.barber,
+        anyBarber: Boolean(sb.anyBarber),
+        date: sb.date,
+        time: sb.time,
+        price: sb.price,
+        duration: sb.duration,
+        status: sb.status,
+        slotId: sb.slotId,
+        notes: sb.notes,
+        promoCodeUsed: sb.promoCode,
+        discountUsd: sb.discountUsd ?? 0,
+        createdAt: sb.createdAt,
+      };
+
+      LocalBookingsStore.saveBooking(savedBooking);
+      ClientProfileStore.save(cleanName, cleanPhone, true);
+
+      const rewards = LocalReferralStore.recordBookingRewards({
+        currentUserId: userId,
+        phone: cleanPhone,
+        bookingId: savedBooking.id,
+        friendCodeUsed: form.appliedReferralCode,
+        redeemPoints: form.redeemPointsSelected,
+        discountUsd: savedBooking.discountUsd,
+      });
+
+      setReferralProfile(rewards.profile);
+      setReferralEvents(rewards.events);
+      setBookings(LocalBookingsStore.getForUser(userId));
+      void refreshSlotsForDate(form.selectedDate);
+
+      setForm((prev) => ({
+        ...prev,
+        isSubmitting: false,
+        selectedTime: '',
+        notes: '',
+        referralCodeInput: '',
+        appliedReferralCode: null,
+        redeemPointsSelected: false,
+        discountUsd: 0,
+        referralFeedback: null,
+        referralError: null,
+        confirmedBooking: savedBooking,
+      }));
+    } catch (err) {
+      setForm((prev) => ({
+        ...prev,
+        isSubmitting: false,
+        errorMessage:
+          err instanceof Error
+            ? err.message
+            : t(language, 'No se pudo completar la reserva.', 'Could not complete booking.'),
+      }));
+    }
+  };
+
+  const handleCancelBooking = async (booking: Booking) => {
+    try {
+      await fetch(`/api/bookings/${encodeURIComponent(booking.id)}/cancel`, {
+        method: 'PATCH',
+      });
+    } catch {
+      // Local store remains authoritative if server restarted
+    }
+    LocalBookingsStore.markCancelled(booking.id);
+    setBookings(LocalBookingsStore.getForUser(userId));
+    void refreshSlotsForDate(booking.date);
+    showToast(t(language, 'Cita cancelada y horario liberado', 'Booking cancelled & slot released'));
+  };
+
+  const handleSyncPendingToServer = async (booking: Booking): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/bookings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: booking.userId,
+          name: booking.clientName,
+          phone: booking.clientPhone,
+          service: booking.serviceName,
+          barber: booking.barber,
+          date: booking.date,
+          time: booking.time,
+          notes: booking.notes,
+          promoCode: booking.promoCodeUsed,
+          discountUsd: booking.discountUsd,
+        }),
+      });
+      return res.ok || res.status === 409;
+    } catch {
+      return false;
+    }
+  };
+
+  const nextPendingBooking = useMemo(
+    () => bookings.find((b) => b.status === 'pending') ?? null,
+    [bookings]
+  );
+
+  const quotaBanner = mapsQuotaExceeded ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{' '}
+        for instructions to update your account.
+      </span>
+    </div>
+  ) : null;
+
+  if (!isSignedIn) {
+    return (
+      <>
+        {quotaBanner}
+        <AuthScreen
+          language={language}
+          onToggleLanguage={setLanguage}
+          initialPhone={profile.phone}
+          initialName={profile.name}
+          onSignIn={handleSignIn}
+        />
+      </>
+    );
+  }
+
+  const navItems: Array<{ id: AppRoute; label: string; icon: typeof Home }> = [
+    { id: 'home', label: t(language, 'Inicio', 'Home'), icon: Home },
+    { id: 'booking', label: t(language, 'Reservar', 'Book'), icon: CalendarPlus },
+    { id: 'appointments', label: t(language, 'Citas', 'Passes'), icon: CalendarCheck2 },
+    { id: 'studio', label: t(language, 'Estudio', 'Studio'), icon: Scissors },
+    { id: 'contact', label: t(language, 'Contacto', 'Contact'), icon: MapPin },
+  ];
+
+  const openDaniel = (prompt?: string, useMaps = false) => {
+    setDanielPrompt(prompt ?? null);
+    setDanielMapsFlag(useMaps);
+    setDanielOpen(true);
+  };
+
+  return (
+    <div className="min-h-screen bg-catrin-ink pb-20 text-catrin-cream md:pb-10">
+      {quotaBanner}
+      {/* Top 3-Zone Header Bar */}
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-catrin-ink/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          {/* Left: Logo / Wordmark */}
+          <button
+            type="button"
+            onClick={() => setRoute('home')}
+            className="flex items-center gap-2.5 text-left"
+          >
+            <img
+              src="/images/img_catrin_logo.png"
+              alt="Catrin Barber"
+              className="h-9 w-9 rounded-xl border border-catrin-gold/40 bg-catrin-panel object-cover"
+            />
+            <div>
+              <div className="font-display text-base leading-tight text-catrin-cream">
+                Catrin Barber
+              </div>
+              <div className="text-[10px] uppercase tracking-[0.16em] text-catrin-gold-bright">
+                Puerto Peñasco
+              </div>
+            </div>
+          </button>
+
+          {/* Center: Desktop Nav Links */}
+          <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = route === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setRoute(item.id)}
+                  className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    active
+                      ? 'border border-catrin-gold/40 bg-catrin-gold/15 text-catrin-gold-light'
+                      : 'text-catrin-warm hover:bg-catrin-panel hover:text-catrin-cream'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right: Language + User + Sign Out */}
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-xl border border-white/10 bg-catrin-panel p-0.5 text-[11px]">
+              {(['ES', 'EN'] as const).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => setLanguage(code)}
+                  className={`rounded-lg px-2 py-1 font-semibold transition ${
+                    language === code
+                      ? 'bg-catrin-gold/25 text-catrin-gold-light'
+                      : 'text-catrin-muted hover:text-catrin-cream'
+                  }`}
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
+
+            <span className="hidden text-xs text-catrin-muted lg:inline tabular-nums">
+              {profile.name || profile.phone}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title={t(language, 'Cerrar sesión', 'Sign out')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-catrin-panel px-2.5 py-1.5 text-xs text-catrin-warm transition hover:border-catrin-gold/40 hover:text-catrin-cream"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{t(language, 'Salir', 'Sign out')}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8">
+        {route === 'home' && (
+          <HomeScreen
+            language={language}
+            onToggleLanguage={setLanguage}
+            onNavigate={setRoute}
+            onSelectService={(serviceName) => {
+              updateForm({ selectedService: serviceName });
+              setRoute('booking');
+            }}
+            onOpenDaniel={openDaniel}
+            referralProfile={referralProfile}
+            nextPendingBooking={nextPendingBooking}
+            onCopyText={copyText}
+          />
+        )}
+
+        {route === 'booking' && (
+          <BookingScreen
+            language={language}
+            form={form}
+            onUpdateForm={updateForm}
+            slotsForDate={mergedSlotsForDate}
+            isLoadingSlots={isLoadingSlots}
+            referralProfile={referralProfile}
+            onApplyReferralCode={handleApplyReferralCode}
+            onClearReferralCode={handleClearReferralCode}
+            onToggleRedeemPoints={handleToggleRedeemPoints}
+            onSubmitBooking={() => void handleSubmitBooking()}
+          />
+        )}
+
+        {route === 'appointments' && (
+          <AppointmentsScreen
+            language={language}
+            bookings={bookings}
+            aiHistory={aiHistory}
+            onCancelBooking={handleCancelBooking}
+            onSyncPendingToServer={handleSyncPendingToServer}
+            onClearAiHistory={() => {
+              LocalAiHistoryStore.clearForUser(userId);
+              setAiHistory([]);
+              showToast(t(language, 'Historial IA limpiado', 'AI history cleared'));
+            }}
+            onGoToBooking={() => setRoute('booking')}
+            onCopyText={copyText}
+          />
+        )}
+
+        {route === 'studio' && (
+          <StudioScreen
+            language={language}
+            onSelectBarberAndBook={(barberName) => {
+              updateForm({ selectedBarber: barberName, selectedTime: '' });
+              setRoute('booking');
+            }}
+            onGoToBooking={() => setRoute('booking')}
+          />
+        )}
+
+        {route === 'contact' && (
+          <ContactScreen
+            language={language}
+            userCoords={userCoords}
+            onUpdateUserCoords={setUserCoords}
+            onAskDanielMaps={() =>
+              openDaniel(
+                t(
+                  language,
+                  '¿Cómo llegar a Catrin Men’s Barber Shop en Av. Coahuila 444 Puerto Peñasco y qué referencias hay cerca?',
+                  'How do I reach Catrin Men’s Barber Shop at Av. Coahuila 444 Puerto Peñasco and what landmarks are nearby?'
+                ),
+                true
+              )
+            }
+            onGoToBooking={() => setRoute('booking')}
+            referralProfile={referralProfile}
+            referralEvents={referralEvents}
+            onCopyText={copyText}
+          />
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-5 border-t border-white/10 bg-catrin-ink/95 backdrop-blur-md md:hidden"
+        aria-label="Mobile navigation"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = route === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setRoute(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[10px] font-semibold ${
+                active ? 'text-catrin-gold-light' : 'text-catrin-muted'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Floating Daniel AI Concierge Trigger */}
+      <button
+        type="button"
+        onClick={() => openDaniel()}
+        className="catrin-gold-btn fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold shadow-2xl transition md:bottom-6 md:right-6"
+      >
+        <Sparkles className="h-4 w-4" />
+        <span>Daniel AI</span>
+      </button>
+
+      {/* Daniel AI Concierge Drawer */}
+      <DanielAiSheet
+        isOpen={danielOpen}
+        onClose={() => setDanielOpen(false)}
+        language={language}
+        userCoords={userCoords}
+        initialPrompt={danielPrompt}
+        initialUseMaps={danielMapsFlag}
+        onClearInitialPrompt={() => {
+          setDanielPrompt(null);
+          setDanielMapsFlag(false);
+        }}
+        onSelectService={(serviceName) => {
+          updateForm({ selectedService: serviceName });
+          setRoute('booking');
+        }}
+        onOpenBooking={() => setRoute('booking')}
+        onSaveAiRecord={(rec) => {
+          const next = LocalAiHistoryStore.addRecord(rec);
+          setAiHistory(next);
+        }}
+        userId={userId}
+        onCopyText={copyText}
+      />
+
+      {/* Booking Confirmation QR Modal */}
+      {form.confirmedBooking && (
+        <BookingConfirmationModal
+          booking={form.confirmedBooking}
+          language={language}
+          onCopySummary={(summaryText) =>
+            copyText(
+              summaryText,
+              t(language, 'Resumen de cita copiado', 'Booking summary copied')
+            )
+          }
+          onViewAppointments={() => {
+            updateForm({ confirmedBooking: null });
+            setRoute('appointments');
+          }}
+          onClose={() => updateForm({ confirmedBooking: null })}
+        />
+      )}
+
+      {/* Non-blocking Toast */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-4 z-50 rounded-xl border border-catrin-gold/45 bg-catrin-elevated px-4 py-2.5 text-xs font-semibold text-catrin-gold-light shadow-xl md:bottom-6 md:left-6"
+        >
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
