@@ -132,6 +132,22 @@ export interface AiHistoryRecord {
   response: string;
   modelId: string;
   createdAt: number;
+  messageId?: string;
+  senderId?: string;
+  senderRole?: MessengerRole;
+  senderName?: string;
+  senderPhone?: string;
+  text?: string;
+  audioBase64?: string;
+  mimeType?: string;
+  durationSec?: number;
+  isVoice?: boolean;
+  videoBase64?: string;
+  videoMimeType?: string;
+  isVideo?: boolean;
+  videoDurationSec?: number;
+  gifUrl?: string;
+  createdIso?: string;
 }
 
 export type CatrinAiModelMode = 'FLASH_FAST' | 'FLASH_BALANCED';
@@ -153,4 +169,36 @@ export interface DanielMessage {
   mapsSources?: MapsGroundingSource[];
   showServicesShortcut?: boolean;
   showBookingShortcut?: boolean;
+  audioUrl?: string;
+}
+
+export type MessengerRole = 'client' | 'owner';
+
+export interface MessengerMessage {
+  id: string;
+  senderId: string;
+  senderRole: MessengerRole;
+  senderName: string;
+  senderPhone?: string;
+  text?: string;
+  audioBase64?: string;
+  mimeType?: string;
+  durationSec?: number;
+  isVoice: boolean;
+  videoBase64?: string;
+  videoMimeType?: string;
+  isVideo?: boolean;
+  videoDurationSec?: number;
+  gifUrl?: string;
+  createdAt: string;
+}
+
+export interface BookingAssistantDraft {
+  service?: string;
+  barber?: string;
+  date?: string;
+  time?: string;
+  clientName?: string;
+  clientPhone?: string;
+  notes?: string;
 }

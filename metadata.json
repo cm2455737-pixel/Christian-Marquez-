@@ -1,6 +1,6 @@
 {
   "name": "Catrin Barber",
   "description": "Catrin Men's Barbershop — Servicios, barberos, galería y reserva de citas en línea.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone", "geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

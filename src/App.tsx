@@ -5,11 +5,13 @@ import {
   Home,
   LogOut,
   MapPin,
+  Mic,
   Scissors,
-  Sparkles,
+  Volume2,
 } from 'lucide-react';
 import { BookingConfirmationModal } from './components/BookingConfirmationModal';
 import { DanielAiSheet } from './components/DanielAiSheet';
+import { useVoiceMessenger } from './hooks/useVoiceMessenger';
 import { BarbershopCatalog, DateUtils } from './data/catalog';
 import { t } from './data/localization';
 import {
@@ -74,7 +76,7 @@ export function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  // Daniel AI Drawer state
+  // Daniel AI / Live Voice Messenger Drawer state
   const [danielOpen, setDanielOpen] = useState(false);
   const [danielPrompt, setDanielPrompt] = useState<string | null>(null);
   const [danielMapsFlag, setDanielMapsFlag] = useState(false);
@@ -102,6 +104,32 @@ export function App() {
   const showToast = useCallback((message: string) => {
     setToast(message);
   }, []);
+
+  const messenger = useVoiceMessenger({
+    enabled: isSignedIn,
+    userId,
+    senderName: profile.name || profile.phone || 'Cliente',
+    senderPhone: profile.phone,
+    isSheetVisible: danielOpen,
+    onLocalHistoryChanged: setAiHistory,
+    onIncomingVoiceNotification: (msg) => {
+      if (!danielOpen) {
+        showToast(
+          msg.isVoice
+            ? t(
+                language,
+                `Nuevo mensaje de voz de ${msg.senderName}`,
+                `New voice message from ${msg.senderName}`
+              )
+            : t(
+                language,
+                `Mensaje de ${msg.senderName}: ${(msg.text || '').slice(0, 40)}`,
+                `Message from ${msg.senderName}: ${(msg.text || '').slice(0, 40)}`
+              )
+        );
+      }
+    },
+  });
 
   useEffect(() => {
     if (!toast) return;
@@ -448,6 +476,8 @@ export function App() {
     }
   };
 
+
+
   const nextPendingBooking = useMemo(
     () => bookings.find((b) => b.status === 'pending') ?? null,
     [bookings]
@@ -470,6 +500,25 @@ export function App() {
     </div>
   ) : null;
 
+  const handleQuickVoiceEnter = (asOwner: boolean) => {
+    const guestPhone = asOwner ? '6380009999' : '6380000001';
+    const guestName = asOwner
+      ? t(language, 'Control Barbería', 'Shop Control')
+      : t(language, 'Cliente Invitado', 'Guest Client');
+    const saved = ClientProfileStore.save(guestName, guestPhone, true);
+    setProfile(saved);
+    setIsSignedIn(true);
+    setForm((prev) => ({
+      ...prev,
+      clientPhone: saved.phone,
+      clientName: saved.name || prev.clientName,
+    }));
+    messenger.setRole(asOwner ? 'owner' : 'client');
+    setDanielPrompt(null);
+    setDanielMapsFlag(false);
+    setDanielOpen(true);
+  };
+
   if (!isSignedIn) {
     return (
       <>
@@ -480,6 +529,7 @@ export function App() {
           initialPhone={profile.phone}
           initialName={profile.name}
           onSignIn={handleSignIn}
+          onQuickVoiceEnter={handleQuickVoiceEnter}
         />
       </>
     );
@@ -597,6 +647,9 @@ export function App() {
               setRoute('booking');
             }}
             onOpenDaniel={openDaniel}
+            onOpenLiveVoice={() => openDaniel()}
+            liveOnlineCount={messenger.onlineCount}
+            liveUnreadCount={messenger.unreadCount}
             referralProfile={referralProfile}
             nextPendingBooking={nextPendingBooking}
             onCopyText={copyText}
@@ -693,17 +746,48 @@ export function App() {
         })}
       </nav>
 
-      {/* Floating Daniel AI Concierge Trigger */}
+      {/* Floating Blocked Autoplay Alert Banner when Drawer is Closed */}
+      {!danielOpen && messenger.blockedAutoPlayMsg && (
+        <button
+          type="button"
+          onClick={() => {
+            void messenger.unlockAudioAndPlayPending();
+            openDaniel();
+          }}
+          className="fixed bottom-36 right-4 z-40 inline-flex items-center gap-2 rounded-2xl border border-emerald-400/60 bg-emerald-950/95 px-3.5 py-2.5 text-xs font-semibold text-emerald-200 shadow-2xl backdrop-blur md:bottom-20 md:right-6"
+        >
+          <Volume2 className="h-4 w-4 animate-bounce text-emerald-400" />
+          <span>
+            {t(
+              language,
+              `Escuchar nota de voz de ${messenger.blockedAutoPlayMsg.senderName}`,
+              `Listen to ${messenger.blockedAutoPlayMsg.senderName}'s voice note`
+            )}
+          </span>
+        </button>
+      )}
+
+      {/* Floating Voice Messenger & Booking Trigger */}
       <button
         type="button"
         onClick={() => openDaniel()}
         className="catrin-gold-btn fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold shadow-2xl transition md:bottom-6 md:right-6"
       >
-        <Sparkles className="h-4 w-4" />
-        <span>Daniel AI</span>
+        <span
+          className={`h-2 w-2 rounded-full ${
+            messenger.connectionState === 'connected' ? 'bg-emerald-500' : 'bg-amber-300'
+          }`}
+        />
+        <Mic className="h-4 w-4" />
+        <span>{t(language, 'Voz & Citas', 'Voice & Book')}</span>
+        {messenger.unreadCount > 0 && (
+          <span className="ml-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+            {messenger.unreadCount}
+          </span>
+        )}
       </button>
 
-      {/* Daniel AI Concierge Drawer */}
+      {/* Voice Messenger & Booking Drawer */}
       <DanielAiSheet
         isOpen={danielOpen}
         onClose={() => setDanielOpen(false)}
@@ -719,12 +803,18 @@ export function App() {
           updateForm({ selectedService: serviceName });
           setRoute('booking');
         }}
-        onOpenBooking={() => setRoute('booking')}
+        onOpenBooking={() => {
+          setDanielOpen(false);
+          setRoute('appointments');
+        }}
         onSaveAiRecord={(rec) => {
           const next = LocalAiHistoryStore.addRecord(rec);
           setAiHistory(next);
         }}
         userId={userId}
+        clientName={profile.name || ''}
+        clientPhone={profile.phone || ''}
+        messenger={messenger}
         onCopyText={copyText}
       />
 

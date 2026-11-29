@@ -1,8 +1,10 @@
 import express from 'express';
+import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
+import { WebSocketServer, WebSocket } from 'ws';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -95,10 +97,243 @@ function loadInitialBookings(): ServerBooking[] {
 
 const bookingsStore: ServerBooking[] = loadInitialBookings();
 
+interface MessengerMessage {
+  id: string;
+  senderId: string;
+  senderRole: 'client' | 'owner';
+  senderName: string;
+  senderPhone?: string;
+  text?: string;
+  audioBase64?: string;
+  mimeType?: string;
+  durationSec?: number;
+  isVoice: boolean;
+  videoBase64?: string;
+  videoMimeType?: string;
+  isVideo?: boolean;
+  videoDurationSec?: number;
+  gifUrl?: string;
+  createdAt: string;
+}
+
+const MESSENGER_FILE = path.join(__dirname, 'data', 'messenger.json');
+const MAX_MESSENGER_HISTORY = 80;
+const MAX_AUDIO_BASE64_LEN = 7_500_000;
+const MAX_VIDEO_BASE64_LEN = 20_000_000;
+
+function loadInitialMessenger(): MessengerMessage[] {
+  try {
+    if (fs.existsSync(MESSENGER_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MESSENGER_FILE, 'utf8'));
+      if (Array.isArray(parsed)) {
+        return parsed.slice(-MAX_MESSENGER_HISTORY);
+      }
+    }
+  } catch {
+    // Fallback to empty store
+  }
+  return [];
+}
+
+function persistMessengerStore(items: MessengerMessage[]): void {
+  try {
+    const dir = path.dirname(MESSENGER_FILE);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(MESSENGER_FILE, JSON.stringify(items), 'utf8');
+  } catch {
+    // Ignore disk write failure on read-only environments
+  }
+}
+
+const messengerStore: MessengerMessage[] = loadInitialMessenger();
+
 function todayLocalISO(): string {
   const now = new Date();
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
   return local.toISOString().slice(0, 10);
+}
+
+function addDaysISO(baseIso: string, deltaDays: number): string {
+  const d = new Date(`${baseIso}T12:00:00`);
+  d.setDate(d.getDate() + deltaDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function buildAvailabilitySummary(daysAhead = 6): string {
+  const lines: string[] = [];
+  const today = todayLocalISO();
+  const now = new Date();
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  let added = 0;
+  for (let offset = 0; offset < 12 && added < daysAhead; offset++) {
+    const iso = addDaysISO(today, offset);
+    const dt = new Date(`${iso}T12:00:00`);
+    if (dt.getDay() === 0) continue; // Closed Sundays
+    added++;
+    const weekday = new Intl.DateTimeFormat('es-MX', { weekday: 'long' }).format(dt);
+    const activeForDate = bookingsStore.filter(
+      (b) => b.date === iso && b.status === 'pending'
+    );
+
+    const slotSummaries = TIMES.map((time) => {
+      if (iso === today) {
+        const [h, m] = time.split(':').map(Number);
+        if (h * 60 + m <= nowMinutes) return `${time}: pasado`;
+      }
+      const taken = new Set(
+        activeForDate.filter((b) => b.time === time).map((b) => b.barber)
+      );
+      const open = BARBER_NAMES.filter((b) => !taken.has(b));
+      return open.length > 0
+        ? `${time} (${open.join('/')})`
+        : `${time}: LLENO`;
+    });
+
+    lines.push(`${iso} (${weekday}): ${slotSummaries.join(', ')}`);
+  }
+  return lines.join('\n');
+}
+
+interface CreateBookingInput {
+  name?: string;
+  clientName?: string;
+  phone?: string;
+  clientPhone?: string;
+  service?: string;
+  serviceName?: string;
+  barber?: string;
+  date?: string;
+  time?: string;
+  notes?: string;
+  userId?: string;
+  promoCode?: string;
+  promoCodeUsed?: string;
+  discountUsd?: number;
+}
+
+function createBookingInStore(
+  body: CreateBookingInput
+):
+  | { ok: true; status: 201; booking: ServerBooking }
+  | { ok: false; status: 400 | 409; error: string } {
+  const rawName = String(body.name || body.clientName || '').trim();
+  const phone = String(body.phone || body.clientPhone || '').trim();
+  const digits = phone.replace(/\D/g, '');
+  const name = rawName || (digits.length >= 7 ? `Cliente ${digits.slice(-4)}` : '');
+  const service = String(body.service || body.serviceName || '');
+  const requestedBarber = String(body.barber || 'Sin preferencia');
+  const date = String(body.date || '');
+  const time = String(body.time || '');
+  const notes = String(body.notes || '').trim().slice(0, 200);
+  const userId = body.userId ? String(body.userId) : undefined;
+  const promoCode =
+    body.promoCode || body.promoCodeUsed
+      ? String(body.promoCode || body.promoCodeUsed)
+          .trim()
+          .toUpperCase()
+      : undefined;
+  const discountRaw = Number(body.discountUsd || 0);
+
+  if (!name || name.length > 70) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Escribe tu teléfono (al menos 7 dígitos) o tu nombre.',
+    };
+  }
+  if (phone && (digits.length < 7 || phone.length > 25)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Teléfono inválido (mínimo 7 dígitos).',
+    };
+  }
+  const svc = SERVICES[service];
+  if (!svc) {
+    return { ok: false, status: 400, error: 'Elige un servicio válido.' };
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { ok: false, status: 400, error: 'Fecha inválida (YYYY-MM-DD).' };
+  }
+  if (date < todayLocalISO()) {
+    return { ok: false, status: 400, error: 'La fecha no puede ser pasada.' };
+  }
+  const weekday = new Date(`${date}T12:00:00`).getDay();
+  if (weekday === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Los domingos la barbería permanece cerrada.',
+    };
+  }
+  if (!TIMES.includes(time)) {
+    return { ok: false, status: 400, error: 'Selecciona un horario válido.' };
+  }
+
+  const takenBarbers = new Set(
+    bookingsStore
+      .filter((b) => b.date === date && b.time === time && b.status === 'pending')
+      .map((b) => b.barber)
+  );
+
+  const anyBarber = requestedBarber === 'Sin preferencia';
+  let assignedBarber = requestedBarber;
+  if (anyBarber) {
+    const open = BARBER_NAMES.find((b) => !takenBarbers.has(b));
+    if (!open) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Todos los barberos están ocupados en ese horario. Elige otro.',
+      };
+    }
+    assignedBarber = open;
+  } else {
+    if (!BARBER_NAMES.includes(requestedBarber)) {
+      return { ok: false, status: 400, error: 'Barbero inválido.' };
+    }
+    if (takenBarbers.has(requestedBarber)) {
+      return {
+        ok: false,
+        status: 409,
+        error: `${requestedBarber} ya tiene ocupado ese horario. Elige otro.`,
+      };
+    }
+  }
+
+  const safeDiscount = Math.max(0, Math.min(svc.price, Math.floor(discountRaw)));
+  const finalPrice = Math.max(0, svc.price - safeDiscount);
+  const id = `cb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const slotId = `${date}_${time.replace(':', '')}_${assignedBarber}`;
+
+  const saved: ServerBooking = {
+    id,
+    userId,
+    name,
+    phone: phone || undefined,
+    service,
+    barber: assignedBarber,
+    anyBarber,
+    date,
+    time,
+    price: finalPrice,
+    duration: svc.duration,
+    status: 'pending',
+    slotId,
+    notes: notes || undefined,
+    promoCode,
+    discountUsd: safeDiscount,
+    createdAt: new Date().toISOString(),
+  };
+
+  bookingsStore.push(saved);
+  return { ok: true, status: 201, booking: saved };
 }
 
 function buildDanielSystemInstruction(language: 'ES' | 'EN'): string {
@@ -240,108 +475,12 @@ async function startServer() {
 
   // Create booking
   app.post('/api/bookings', (req, res) => {
-    const body = req.body || {};
-    const rawName = String(body.name || body.clientName || '').trim();
-    const phone = String(body.phone || body.clientPhone || '').trim();
-    const digits = phone.replace(/\D/g, '');
-    const name = rawName || (digits.length >= 7 ? `Cliente ${digits.slice(-4)}` : '');
-    const service = String(body.service || body.serviceName || '');
-    const requestedBarber = String(body.barber || 'Sin preferencia');
-    const date = String(body.date || '');
-    const time = String(body.time || '');
-    const notes = String(body.notes || '').trim().slice(0, 200);
-    const userId = body.userId ? String(body.userId) : undefined;
-    const promoCode = body.promoCode || body.promoCodeUsed ? String(body.promoCode || body.promoCodeUsed).trim().toUpperCase() : undefined;
-    const discountRaw = Number(body.discountUsd || 0);
-
-    if (!name || name.length > 70) {
-      res.status(400).json({ error: 'Escribe tu teléfono (al menos 7 dígitos) o tu nombre.' });
+    const result = createBookingInStore((req.body || {}) as CreateBookingInput);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
       return;
     }
-    if (phone && (digits.length < 7 || phone.length > 25)) {
-      res.status(400).json({ error: 'Teléfono inválido (mínimo 7 dígitos).' });
-      return;
-    }
-    const svc = SERVICES[service];
-    if (!svc) {
-      res.status(400).json({ error: 'Elige un servicio válido.' });
-      return;
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-      res.status(400).json({ error: 'Fecha inválida (YYYY-MM-DD).' });
-      return;
-    }
-    if (date < todayLocalISO()) {
-      res.status(400).json({ error: 'La fecha no puede ser pasada.' });
-      return;
-    }
-    const weekday = new Date(`${date}T12:00:00`).getDay();
-    if (weekday === 0) {
-      res.status(400).json({ error: 'Los domingos la barbería permanece cerrada.' });
-      return;
-    }
-    if (!TIMES.includes(time)) {
-      res.status(400).json({ error: 'Selecciona un horario válido.' });
-      return;
-    }
-
-    const takenBarbers = new Set(
-      bookingsStore
-        .filter((b) => b.date === date && b.time === time && b.status === 'pending')
-        .map((b) => b.barber)
-    );
-
-    const anyBarber = requestedBarber === 'Sin preferencia';
-    let assignedBarber = requestedBarber;
-    if (anyBarber) {
-      const open = BARBER_NAMES.find((b) => !takenBarbers.has(b));
-      if (!open) {
-        res.status(409).json({
-          error: 'Todos los barberos están ocupados en ese horario. Elige otro.',
-        });
-        return;
-      }
-      assignedBarber = open;
-    } else {
-      if (!BARBER_NAMES.includes(requestedBarber)) {
-        res.status(400).json({ error: 'Barbero inválido.' });
-        return;
-      }
-      if (takenBarbers.has(requestedBarber)) {
-        res.status(409).json({
-          error: `${requestedBarber} ya tiene ocupado ese horario. Elige otro.`,
-        });
-        return;
-      }
-    }
-
-    const safeDiscount = Math.max(0, Math.min(svc.price, Math.floor(discountRaw)));
-    const finalPrice = Math.max(0, svc.price - safeDiscount);
-    const id = `cb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const slotId = `${date}_${time.replace(':', '')}_${assignedBarber}`;
-
-    const saved: ServerBooking = {
-      id,
-      userId,
-      name,
-      phone: phone || undefined,
-      service,
-      barber: assignedBarber,
-      anyBarber,
-      date,
-      time,
-      price: finalPrice,
-      duration: svc.duration,
-      status: 'pending',
-      slotId,
-      notes: notes || undefined,
-      promoCode,
-      discountUsd: safeDiscount,
-      createdAt: new Date().toISOString(),
-    };
-
-    bookingsStore.push(saved);
-    res.status(201).json({ booking: saved });
+    res.status(201).json({ booking: result.booking });
   });
 
   // Cancel booking
@@ -385,6 +524,8 @@ async function startServer() {
     const userLat = typeof body.userLat === 'number' ? body.userLat : 31.306705;
     const userLng = typeof body.userLng === 'number' ? body.userLng : -113.5394319;
     const rawHistory = Array.isArray(body.history) ? body.history : [];
+    const contextSummary =
+      typeof body.contextSummary === 'string' ? body.contextSummary.trim().slice(0, 1200) : '';
 
     if (!message) {
       res.status(400).json({ error: 'Message is required.' });
@@ -407,8 +548,13 @@ async function startServer() {
     res.setHeader('Connection', 'keep-alive');
 
     try {
+      const baseInstruction = buildDanielSystemInstruction(language);
+      const systemInstruction = contextSummary
+        ? `${baseInstruction}\n\nLive User Session Context:\n${contextSummary}`
+        : baseInstruction;
+
       const config: Record<string, unknown> = {
-        systemInstruction: buildDanielSystemInstruction(language),
+        systemInstruction,
       };
 
       if (useMapsGrounding) {
@@ -483,7 +629,8 @@ async function startServer() {
 
     const body = req.body || {};
     const audioBase64 = String(body.audioBase64 || '');
-    const mimeType = String(body.mimeType || 'audio/webm');
+    const rawMimeType = String(body.mimeType || 'audio/webm');
+    const mimeType = rawMimeType.split(';')[0].trim() || 'audio/webm';
     const language: 'ES' | 'EN' = body.language === 'EN' ? 'EN' : 'ES';
 
     if (!audioBase64) {
@@ -580,11 +727,423 @@ async function startServer() {
     }
   });
 
+  // Smart Appointment-Capture & Booking Bot (Gemini + live slot knowledge)
+  app.post('/api/ai/booking-assistant', async (req, res) => {
+    const ai = getGenAiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured on the server.',
+      });
+      return;
+    }
+
+    const body = req.body || {};
+    const language: 'ES' | 'EN' = body.language === 'EN' ? 'EN' : 'ES';
+    const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64 : '';
+    const audioMimeType =
+      typeof body.mimeType === 'string' && body.mimeType.trim()
+        ? body.mimeType.trim()
+        : 'audio/webm';
+    let userMessage = String(body.message || '').trim();
+    const clientName = String(body.clientName || '').trim();
+    const clientPhone = String(body.clientPhone || '').trim();
+    const userId = body.userId ? String(body.userId) : undefined;
+    const rawHistory = Array.isArray(body.history) ? body.history : [];
+    const draftBooking =
+      body.draftBooking && typeof body.draftBooking === 'object' ? body.draftBooking : {};
+    const confirmBook = Boolean(body.confirmBook);
+    const ttsEnabled = body.ttsEnabled !== false;
+
+    try {
+      // 1. Transcribe voice audio if audio was sent without text
+      let transcript = userMessage;
+      if (audioBase64 && !userMessage) {
+        const promptText =
+          language === 'ES'
+            ? 'Transcribe con exactitud lo que se dice en este audio en español o inglés. Devuelve solo el texto hablado limpio.'
+            : 'Accurately transcribe what is spoken in this audio. Return only the clean spoken text.';
+        const transcribeResp = await ai.models.generateContent({
+          model: 'gemini-3.5-transcribe',
+          contents: {
+            parts: [
+              { inlineData: { mimeType: audioMimeType, data: audioBase64 } },
+              { text: promptText },
+            ],
+          },
+        });
+        transcript = (transcribeResp.text ?? '').trim();
+        userMessage = transcript;
+      }
+
+      if (!userMessage && !confirmBook) {
+        res.status(422).json({
+          error:
+            language === 'ES'
+              ? 'No se detectó voz clara ni texto. Intenta hablar más cerca del micrófono.'
+              : 'No clear speech or text detected. Try speaking closer to the microphone.',
+        });
+        return;
+      }
+
+      const todayIso = todayLocalISO();
+      const weekdayNow = new Intl.DateTimeFormat('es-MX', { weekday: 'long' }).format(
+        new Date(`${todayIso}T12:00:00`)
+      );
+      const availabilitySummary = buildAvailabilitySummary(6);
+
+      const historyText = rawHistory
+        .slice(-8)
+        .filter((m: { text?: string }) => typeof m?.text === 'string' && m.text.trim())
+        .map(
+          (m: { fromUser?: boolean; text: string }) =>
+            `${m.fromUser ? 'Cliente' : 'Asistente'}: ${m.text.trim()}`
+        )
+        .join('\n');
+
+      const bookingSystemInstruction = [
+        `Eres el asistente de citas de Catrin Men's Barbershop (Puerto Peñasco, Son.).`,
+        `REGLAS CRÍTICAS:`,
+        `1) NUNCA repitas mensajes genéricos ni el mismo saludo enlatado. Responde de forma directa, natural y específica a lo que pregunta o pide el usuario.`,
+        `2) Tu única función es responder dudas reales (servicios, precios, barberos, horarios, disponibilidad en vivo) y CAPTURAR los datos para AGENDAR una cita real.`,
+        `3) Idioma: responde en ${language === 'ES' ? 'español' : 'inglés'} (o en el idioma en que te habló el usuario).`,
+        `4) Fecha de hoy: ${todayIso} (${weekdayNow}). Cerrado los domingos.`,
+        `5) Servicios oficiales (usa estos nombres exactos en captured.service):`,
+        `   - "Corte clásico" ($25 USD, 45 min)`,
+        `   - "Corte + barba" ($40 USD, 60 min)`,
+        `   - "Arreglo de barba" ($20 USD, 30 min)`,
+        `   - "Corte infantil" ($20 USD, 45 min)`,
+        `6) Barberos oficiales (usa nombre exacto en captured.barber): "Sin preferencia", "Catrin", "Marco", "Javi", "Diego", "Rafa", "Leo".`,
+        `7) Horarios válidos (HH:MM): ${TIMES.join(', ')}.`,
+        `8) Disponibilidad real de los próximos días:\n${availabilitySummary}`,
+        `9) Borrador actual capturado: ${JSON.stringify(draftBooking)}`,
+        `10) Perfil conocido del usuario: nombre="${clientName}", teléfono="${clientPhone}". Usa estos valores por defecto si el usuario no da otro nombre/teléfono.`,
+        `11) Pon shouldBookNow=true ÚNICAMENTE cuando ya tengas service, date (YYYY-MM-DD válida lun-sáb), time (HH:MM válido), y (clientName o clientPhone de 7+ dígitos) Y el usuario esté pidiendo agendar o confirmando la cita. Si falta algún dato, pon shouldBookNow=false y pídelo brevemente en replyText.`,
+      ].join('\n');
+
+      const promptBody = confirmBook
+        ? `El usuario presionó Confirmar Cita para el borrador actual. Valida los datos y confirma si está completo.`
+        : `${historyText ? `Historial reciente:\n${historyText}\n\n` : ''}Mensaje actual del cliente: "${userMessage}"`;
+
+      const aiResult = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: promptBody,
+        config: {
+          systemInstruction: bookingSystemInstruction,
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              replyText: {
+                type: Type.STRING,
+                description:
+                  'Concise natural reply answering the user question and/or asking for the missing appointment details.',
+              },
+              captured: {
+                type: Type.OBJECT,
+                properties: {
+                  service: { type: Type.STRING },
+                  barber: { type: Type.STRING },
+                  date: { type: Type.STRING },
+                  time: { type: Type.STRING },
+                  clientName: { type: Type.STRING },
+                  clientPhone: { type: Type.STRING },
+                  notes: { type: Type.STRING },
+                },
+              },
+              missingFields: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              shouldBookNow: { type: Type.BOOLEAN },
+            },
+            required: ['replyText', 'captured', 'missingFields', 'shouldBookNow'],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(aiResult.text || '{}') as {
+        replyText?: string;
+        captured?: {
+          service?: string;
+          barber?: string;
+          date?: string;
+          time?: string;
+          clientName?: string;
+          clientPhone?: string;
+          notes?: string;
+        };
+        missingFields?: string[];
+        shouldBookNow?: boolean;
+      };
+
+      const mergedCaptured = {
+        service: parsed.captured?.service || draftBooking.service || '',
+        barber: parsed.captured?.barber || draftBooking.barber || 'Sin preferencia',
+        date: parsed.captured?.date || draftBooking.date || '',
+        time: parsed.captured?.time || draftBooking.time || '',
+        clientName: parsed.captured?.clientName || draftBooking.clientName || clientName || '',
+        clientPhone: parsed.captured?.clientPhone || draftBooking.clientPhone || clientPhone || '',
+        notes: parsed.captured?.notes || draftBooking.notes || '',
+      };
+
+      let replyText = (parsed.replyText || '').trim();
+      let bookedAppointment: ServerBooking | null = null;
+      const missingFields = Array.isArray(parsed.missingFields) ? parsed.missingFields : [];
+
+      if (parsed.shouldBookNow || confirmBook) {
+        const bookResult = createBookingInStore({
+          userId,
+          name: mergedCaptured.clientName,
+          phone: mergedCaptured.clientPhone,
+          service: mergedCaptured.service,
+          barber: mergedCaptured.barber || 'Sin preferencia',
+          date: mergedCaptured.date,
+          time: mergedCaptured.time,
+          notes: mergedCaptured.notes,
+        });
+
+        if (bookResult.ok) {
+          bookedAppointment = bookResult.booking;
+          replyText =
+            language === 'ES'
+              ? `¡Cita agendada! ${bookedAppointment.service} con ${bookedAppointment.barber} el ${bookedAppointment.date} a las ${bookedAppointment.time} ($${bookedAppointment.price} USD). Folio: ${bookedAppointment.id}.`
+              : `Appointment booked! ${bookedAppointment.service} with ${bookedAppointment.barber} on ${bookedAppointment.date} at ${bookedAppointment.time} ($${bookedAppointment.price} USD). Pass ID: ${bookedAppointment.id}.`;
+        } else {
+          replyText =
+            language === 'ES'
+              ? `No pude cerrar la cita todavía: ${bookResult.error}`
+              : `I couldn't finalize the booking yet: ${bookResult.error}`;
+        }
+      }
+
+      // Optional TTS audio reply via gemini-3.8-flash-lite-tts
+      let replyAudioBase64: string | undefined;
+      let replyMimeType: string | undefined;
+      if (ttsEnabled && replyText) {
+        try {
+          const ttsResp = await ai.models.generateContent({
+            model: 'gemini-3.8-flash-lite-tts',
+            contents: [{ role: 'user', parts: [{ text: replyText.slice(0, 800) }] }],
+            config: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: { voiceName: 'Fenrir' },
+                },
+              },
+            },
+          });
+          const data = ttsResp.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+          if (data) {
+            replyAudioBase64 = data;
+            replyMimeType = 'audio/wav';
+          }
+        } catch {
+          // Return text + booking result gracefully even if TTS quota/audio temporarily unavailable
+        }
+      }
+
+      res.json({
+        transcript,
+        replyText,
+        captured: mergedCaptured,
+        missingFields,
+        readyToConfirm: Boolean(
+          !bookedAppointment &&
+            mergedCaptured.service &&
+            mergedCaptured.date &&
+            mergedCaptured.time &&
+            (mergedCaptured.clientName || mergedCaptured.clientPhone)
+        ),
+        bookedAppointment,
+        audioBase64: replyAudioBase64,
+        mimeType: replyMimeType,
+      });
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : 'Booking assistant failed';
+      res.status(500).json({ error: errMsg });
+    }
+  });
+
+  // HTTP server + Real-Time WebSocket Messenger (/ws/messenger)
+  const httpServer = http.createServer(app);
+  const wss = new WebSocketServer({ server: httpServer, path: '/ws/messenger' });
+
+  wss.on('error', (err) => {
+    console.error('WebSocketServer error:', err.message);
+  });
+
+  httpServer.on('error', (err) => {
+    console.error('HTTP server error:', err.message);
+    process.exit(1);
+  });
+
+  interface ConnectedPeer {
+    clientId: string;
+    role: 'client' | 'owner';
+    name: string;
+  }
+
+  const connectedPeers = new Map<WebSocket, ConnectedPeer>();
+
+  const getPresence = () => {
+    let ownerOnline = false;
+    for (const peer of connectedPeers.values()) {
+      if (peer.role === 'owner') ownerOnline = true;
+    }
+    return {
+      onlineCount: connectedPeers.size,
+      ownerOnline,
+    };
+  };
+
+  const broadcastWs = (payload: Record<string, unknown>) => {
+    const serialized = JSON.stringify(payload);
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(serialized);
+      }
+    }
+  };
+
+  const acceptMessengerPayload = (raw: Record<string, unknown>): MessengerMessage | null => {
+    const id = String(raw.id || `msg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`);
+    const existing = messengerStore.find((m) => m.id === id);
+    if (existing) return existing;
+
+    const audioBase64 = typeof raw.audioBase64 === 'string' ? raw.audioBase64 : '';
+    const videoBase64 = typeof raw.videoBase64 === 'string' ? raw.videoBase64 : '';
+    const text = typeof raw.text === 'string' ? raw.text.trim().slice(0, 2000) : '';
+    const gifUrl =
+      typeof raw.gifUrl === 'string' && raw.gifUrl.trim().length > 0
+        ? raw.gifUrl.trim().slice(0, 600)
+        : undefined;
+    if (!audioBase64 && !videoBase64 && !text && !gifUrl) return null;
+    if (audioBase64.length > MAX_AUDIO_BASE64_LEN) return null;
+    if (videoBase64.length > MAX_VIDEO_BASE64_LEN) return null;
+
+    const msg: MessengerMessage = {
+      id,
+      senderId: String(raw.senderId || 'anon'),
+      senderRole: raw.senderRole === 'owner' ? 'owner' : 'client',
+      senderName: String(raw.senderName || (raw.senderRole === 'owner' ? 'Catrin Barbería' : 'Cliente')).slice(0, 60),
+      senderPhone: raw.senderPhone ? String(raw.senderPhone).slice(0, 25) : undefined,
+      text: text || undefined,
+      audioBase64: audioBase64 || undefined,
+      mimeType: audioBase64 ? String(raw.mimeType || 'audio/webm') : undefined,
+      durationSec: typeof raw.durationSec === 'number' ? Math.max(0, Math.round(raw.durationSec)) : undefined,
+      isVoice: Boolean(audioBase64),
+      videoBase64: videoBase64 || undefined,
+      videoMimeType: videoBase64 ? String(raw.videoMimeType || 'video/webm') : undefined,
+      isVideo: Boolean(videoBase64),
+      videoDurationSec: typeof raw.videoDurationSec === 'number' ? Math.max(0, Math.round(raw.videoDurationSec)) : undefined,
+      gifUrl,
+      createdAt: String(raw.createdAt || new Date().toISOString()),
+    };
+
+    messengerStore.push(msg);
+    if (messengerStore.length > MAX_MESSENGER_HISTORY) {
+      messengerStore.splice(0, messengerStore.length - MAX_MESSENGER_HISTORY);
+    }
+    persistMessengerStore(messengerStore);
+
+    broadcastWs({ type: 'message:created', message: msg });
+    return msg;
+  };
+
+  // REST Messenger endpoints (sync + reliable large voice upload broadcast)
+  app.get('/api/messenger/messages', (_req, res) => {
+    res.json({
+      messages: messengerStore,
+      ...getPresence(),
+    });
+  });
+
+  app.post('/api/messenger/messages', (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const saved = acceptMessengerPayload(body);
+    if (!saved) {
+      res.status(400).json({ error: 'Provide a non-empty text or voice audio payload.' });
+      return;
+    }
+    res.status(201).json({ message: saved });
+  });
+
+  app.delete('/api/messenger/messages', (_req, res) => {
+    messengerStore.length = 0;
+    persistMessengerStore(messengerStore);
+    broadcastWs({ type: 'messenger:cleared' });
+    res.status(204).end();
+  });
+
+  app.delete('/api/messenger/messages/:id', (req, res) => {
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'Message ID is required.' });
+      return;
+    }
+    const idx = messengerStore.findIndex((m) => m.id === targetId);
+    if (idx !== -1) {
+      messengerStore.splice(idx, 1);
+      persistMessengerStore(messengerStore);
+    }
+    broadcastWs({ type: 'message:deleted', id: targetId });
+    res.status(204).end();
+  });
+
+  wss.on('connection', (ws) => {
+    connectedPeers.set(ws, {
+      clientId: `peer-${Date.now().toString(36)}`,
+      role: 'client',
+      name: 'Cliente',
+    });
+
+    ws.send(
+      JSON.stringify({
+        type: 'init',
+        messages: messengerStore,
+        ...getPresence(),
+      })
+    );
+    broadcastWs({ type: 'presence', ...getPresence() });
+
+    ws.on('message', (data) => {
+      try {
+        const parsed = JSON.parse(data.toString()) as {
+          type?: string;
+          clientId?: string;
+          role?: 'client' | 'owner';
+          name?: string;
+          payload?: Record<string, unknown>;
+        };
+        if (parsed.type === 'hello') {
+          connectedPeers.set(ws, {
+            clientId: String(parsed.clientId || 'peer'),
+            role: parsed.role === 'owner' ? 'owner' : 'client',
+            name: String(parsed.name || 'Usuario').slice(0, 60),
+          });
+          broadcastWs({ type: 'presence', ...getPresence() });
+        } else if (parsed.type === 'message:send' && parsed.payload) {
+          acceptMessengerPayload(parsed.payload);
+        } else if (parsed.type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong' }));
+        }
+      } catch {
+        // Ignore malformed frames
+      }
+    });
+
+    ws.on('close', () => {
+      connectedPeers.delete(ws);
+      broadcastWs({ type: 'presence', ...getPresence() });
+    });
+  });
+
   // Vite dev middleware or production static build
   if (process.env.NODE_ENV !== 'production') {
     const { createServer } = await import('vite');
     const vite = await createServer({
-      server: { middlewareMode: true },
+      server: { middlewareMode: true, hmr: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -596,7 +1155,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Catrin Men's Barbershop running on http://0.0.0.0:${PORT}`);
   });
 }

@@ -3,6 +3,7 @@ import type {
   AiHistoryRecord,
   BookedSlot,
   Booking,
+  MessengerMessage,
   ReferralEvent,
   ReferralProfile,
 } from '../types';
@@ -312,15 +313,121 @@ export const LocalAiHistoryStore = {
 
   addRecord(record: Omit<AiHistoryRecord, 'id' | 'createdAt'>): AiHistoryRecord[] {
     const all = readJson<AiHistoryRecord[]>(AI_HISTORY_KEY, []);
+    const createdAt = record.createdIso ? Date.parse(record.createdIso) || Date.now() : Date.now();
     all.unshift({
       ...record,
-      id: `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id: record.messageId || `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       prompt: record.prompt.slice(0, 500),
       response: record.response.slice(0, 4000),
-      createdAt: Date.now(),
+      createdAt,
     });
-    writeJson(AI_HISTORY_KEY, all.slice(0, 120));
+    this._persistSafely(all.slice(0, 120));
     return this.getAll(record.userId);
+  },
+
+  saveVoiceMessage(userId: string, msg: MessengerMessage): AiHistoryRecord[] {
+    const all = readJson<AiHistoryRecord[]>(AI_HISTORY_KEY, []).filter(
+      (r) => !(r.userId === userId && (r.messageId === msg.id || r.id === msg.id))
+    );
+
+    const parsedCreated = Date.parse(msg.createdAt);
+    const createdAt = Number.isFinite(parsedCreated) ? parsedCreated : Date.now();
+    const durationLabel =
+      typeof msg.durationSec === 'number' && msg.durationSec > 0
+        ? `${msg.durationSec}s`
+        : typeof msg.videoDurationSec === 'number' && msg.videoDurationSec > 0
+          ? `${msg.videoDurationSec}s`
+          : 'media';
+
+    const promptLabel = msg.isVideo
+      ? `Video mensaje (${durationLabel}) · ${msg.senderName}`
+      : msg.isVoice
+        ? `Nota de voz (${durationLabel}) · ${msg.senderName}`
+        : `Mensaje · ${msg.senderName}`;
+
+    const defaultResponse = msg.isVideo
+      ? `Mensaje de video (${msg.videoMimeType || 'video/webm'}, ${durationLabel}) guardado para reproducción`
+      : `Mensaje de voz (${msg.mimeType || 'audio/webm'}, ${durationLabel}) guardado para reproducción`;
+
+    const entry: AiHistoryRecord = {
+      id: msg.id,
+      userId,
+      kind: 'VOICE',
+      prompt: promptLabel,
+      response: msg.text?.trim() || defaultResponse,
+      modelId: 'voice-messenger',
+      createdAt,
+      messageId: msg.id,
+      senderId: msg.senderId,
+      senderRole: msg.senderRole,
+      senderName: msg.senderName,
+      senderPhone: msg.senderPhone,
+      text: msg.text,
+      audioBase64: msg.audioBase64,
+      mimeType: msg.mimeType,
+      durationSec: msg.durationSec,
+      isVoice: msg.isVoice,
+      videoBase64: msg.videoBase64,
+      videoMimeType: msg.videoMimeType,
+      isVideo: msg.isVideo,
+      videoDurationSec: msg.videoDurationSec,
+      gifUrl: msg.gifUrl,
+      createdIso: msg.createdAt,
+    };
+
+    all.unshift(entry);
+    this._persistSafely(all.slice(0, 120));
+    return this.getAll(userId);
+  },
+
+  getVoiceMessages(userId: string): MessengerMessage[] {
+    const records = readJson<AiHistoryRecord[]>(AI_HISTORY_KEY, [])
+      .filter(
+        (r) =>
+          r.userId === userId &&
+          (r.kind === 'VOICE' || (r.kind === 'CHAT' && Boolean(r.messageId))) &&
+          (Boolean(r.audioBase64) || Boolean(r.videoBase64) || Boolean(r.text) || Boolean(r.gifUrl))
+      )
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .slice(-80);
+
+    return records.map((r) => ({
+      id: r.messageId || r.id,
+      senderId: r.senderId || userId,
+      senderRole: r.senderRole === 'owner' ? 'owner' : 'client',
+      senderName: r.senderName || 'Cliente',
+      senderPhone: r.senderPhone,
+      text: r.text,
+      audioBase64: r.audioBase64,
+      mimeType: r.mimeType,
+      durationSec: r.durationSec,
+      isVoice: r.isVoice ?? Boolean(r.audioBase64),
+      videoBase64: r.videoBase64,
+      videoMimeType: r.videoMimeType,
+      isVideo: r.isVideo ?? Boolean(r.videoBase64),
+      videoDurationSec: r.videoDurationSec,
+      gifUrl: r.gifUrl,
+      createdAt: r.createdIso || new Date(r.createdAt).toISOString(),
+    }));
+  },
+
+  deleteVoiceMessage(userId: string, messageId: string): AiHistoryRecord[] {
+    const remaining = readJson<AiHistoryRecord[]>(AI_HISTORY_KEY, []).filter(
+      (r) => !(r.userId === userId && (r.messageId === messageId || r.id === messageId))
+    );
+    writeJson(AI_HISTORY_KEY, remaining);
+    return this.getAll(userId);
+  },
+
+  clearVoiceMessages(userId: string): void {
+    const remaining = readJson<AiHistoryRecord[]>(AI_HISTORY_KEY, []).filter(
+      (r) =>
+        !(
+          r.userId === userId &&
+          (r.kind === 'VOICE' || (r.kind === 'CHAT' && Boolean(r.messageId)))
+        )
+    );
+    writeJson(AI_HISTORY_KEY, remaining);
   },
 
   clearForUser(userId: string): void {
@@ -328,5 +435,18 @@ export const LocalAiHistoryStore = {
       (r) => r.userId !== userId
     );
     writeJson(AI_HISTORY_KEY, remaining);
+  },
+
+  _persistSafely(records: AiHistoryRecord[]): void {
+    const next = [...records];
+    while (next.length > 0) {
+      try {
+        localStorage.setItem(AI_HISTORY_KEY, JSON.stringify(next));
+        return;
+      } catch {
+        // Trim oldest record if localStorage quota is full so newest voice notes always persist
+        next.pop();
+      }
+    }
   },
 };

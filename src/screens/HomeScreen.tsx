@@ -7,6 +7,7 @@ import {
   Gift,
   Instagram,
   MapPin,
+  Mic,
   Scissors,
   Share2,
   Sparkles,
@@ -23,6 +24,9 @@ interface HomeScreenProps {
   onNavigate: (route: AppRoute) => void;
   onSelectService: (serviceName: string) => void;
   onOpenDaniel: (prompt?: string, useMaps?: boolean) => void;
+  onOpenLiveVoice: () => void;
+  liveOnlineCount?: number;
+  liveUnreadCount?: number;
   referralProfile: ReferralProfile;
   nextPendingBooking: Booking | null;
   onCopyText: (text: string, label?: string) => void;
@@ -34,6 +38,9 @@ export function HomeScreen({
   onNavigate,
   onSelectService,
   onOpenDaniel,
+  onOpenLiveVoice,
+  liveOnlineCount = 1,
+  liveUnreadCount = 0,
   referralProfile,
   nextPendingBooking,
   onCopyText,
@@ -107,6 +114,23 @@ export function HomeScreen({
               >
                 {t(language, 'Reservar cita', 'Book appointment')}
                 <ArrowRight className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenLiveVoice}
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-950/75 px-4 py-3 text-sm font-semibold text-emerald-200 shadow-lg transition hover:border-emerald-300"
+              >
+                <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+                <Mic className="h-4 w-4 text-emerald-300" />
+                <span>
+                  {t(language, 'Mensajero de Voz', 'Live Voice Chat')} ({liveOnlineCount})
+                </span>
+                {liveUnreadCount > 0 && (
+                  <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {liveUnreadCount}
+                  </span>
+                )}
               </button>
 
               <button

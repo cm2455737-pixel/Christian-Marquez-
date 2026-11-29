@@ -1,0 +1,115 @@
+build-image version: cdb71eab71173d28b26d5f9d68e802b5745d1a21 (noble-new-builds)
+buildbot version: 61c01620afe343cf46448b7d9fd5876252b9a769
+Building with cache
+Fetching build zip file
+Starting to prepare the repo for build
+Custom functions path detected. Proceeding with the specified path: 'netlify/functions'
+Installing dependencies
+mise by @jdx – installing 1 tool
+mise ⇢ python@3.14.3  6ms · already installed
+mise ████████████████ 1/1 · installed 0 tools · 1 already installed in 8ms
+mise ~/.config/mise/config.toml tools: python@3.14.3
+Installing pip dependencies from requirements.txt
+Requirement already satisfied: flask>=3.0 in /opt/buildhome/.local/share/mise/installs/python/3.14.3/lib/python3.14/site-packages (from -r requirements.txt (line 1)) (3.1.3)
+Requirement already satisfied: flask-cors>=4.0 in /opt/buildhome/.local/share/mise/installs/python/3.14.3/lib/python3.14/site-packages (from -r requirements.txt (line 2)) (6.0.5)
+Requirement already satisfied: blinker>=1.9.0 in /opt/buildhome/.local/share/mise/installs/python/3.14.3/lib/python3.14/site-packages (from flask>=3.0->-r requirements.txt (line 1)) (1.9.0)
+Requirement already satisfied: click>=8.1.3 in /opt/buildhome/.local/share/mise/installs/python/3.14.3/lib/python3.14/site-packages (from flask>=3.0->-r requirements.txt (line 1)) (8.5.1)
+Requirement already satisfied: itsdangerous>=2.2.0 in /opt/buildhome/.local/share/mise/installs/python/3.14.3/lib/python3.14/site-packages (from flask>=3.0->-r requirements.txt (line 1)) (2.2.0)
+Requirement already satisfied: jinja2>=3.1.2 in /opt/buildhome/.local/share/mise/installs/python/3.14.3/lib/python3.14/site-packages (from flask>=3.0->-r requirements.txt (line 1)) (3.1.6)
+Requirement already satisfied: markupsafe>=2.1.1 in /opt/buildhome/.local/share/mise/installs/python/3.14.3/lib/python3.14/site-packages (from flask>=3.0->-r requirements.txt (line 1)) (3.0.4)
+Requirement already satisfied: werkzeug>=3.1.0 in /opt/buildhome/.local/share/mise/installs/python/3.14.3/lib/python3.14/site-packages (from flask>=3.0->-r requirements.txt (line 1)) (3.1.9)
+[notice] A new release of pip is available: 26.0.1 -> 26.3
+[notice] To update, run: python3.14 -m pip install --upgrade pip
+Pip dependencies installed
+mise by @jdx – installing 1 tool
+mise ⇢ ruby@3.4.13  1ms · already installed
+mise ████████████████ 1/1 · installed 0 tools · 1 already installed in 2ms
+mise ~/.config/mise/config.toml tools: ruby@3.4.13
+mise by @jdx – installing 1 tool
+mise ⇢ go@1.26.2  1ms · already installed
+mise ████████████████ 1/1 · installed 0 tools · 1 already installed in 2ms
+mise ~/.config/mise/config.toml tools: go@1.26.2
+v24.22.3 is already installed.
+Now using node v24.22.3 (npm v11.19.1)
+Enabling Node.js Corepack
+No npm workspaces detected
+Installing npm packages using npm version 11.19.1
+up to date in 440ms
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+npm packages installed
+Successfully installed dependencies
+Detected 0 framework(s)
+Starting build script
+Section completed: initializing
+​
+Netlify Build                                                 
+────────────────────────────────────────────────────────────────
+​
+❯ Version
+  @netlify/build 37.7.6
+​
+❯ Flags
+  accountId: 6b0131facea5e7036da5e462
+  baseRelDir: true
+  buildId: 6b0b18e1dcb8288f9125f114
+  deployId: 6b0b18e1dcb8288f9125f116
+  serverDistDir: /tmp/server-6b0b18e1dcb8288f9125f116
+​
+❯ Current directory
+  /opt/build/repo
+​
+❯ Config file
+  /opt/build/repo/netlify.toml
+​
+❯ Context
+  deploy-preview
+​
+Functions bundling                                            
+────────────────────────────────────────────────────────────────
+​
+Packaging Functions from netlify/functions directory:
+ - gemini.mjs
+​
+​
+(Functions bundling completed in 1.4s)
+Starting post processing
+Skipping form detection
+Post processing - header rules
+Post processing - redirect rules
+Post processing done
+Section completed: postprocessing
+​
+Scanning for secrets in code and build output.                
+────────────────────────────────────────────────────────────────
+​
+Secrets scanning complete. 988 file(s) scanned. No secrets detected in build output or repo code!
+​
+(Secrets scanning completed in 480ms)
+​
+Deploy site                                                   
+────────────────────────────────────────────────────────────────
+​
+Starting to deploy site from '/'
+Calculating files to upload
+0 new file(s) to upload
+0 new function(s) to upload
+Section completed: deploying
+Site deploy was successfully initiated
+​
+(Deploy site completed in 399ms)
+​
+Netlify Build Complete                                        
+────────────────────────────────────────────────────────────────
+​
+(Netlify Build completed in 2.5s)
+No new database migrations applied
+Site is live ✨
+Caching artifacts
+Section completed: building
+Uploading cache of size 21.6MB
+Section completed: cleanup
+Finished processing build request in 14.834s
+No new database migrations applied

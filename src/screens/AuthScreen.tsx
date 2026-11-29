@@ -4,9 +4,11 @@ import {
   ChevronUp,
   ExternalLink,
   MapPin,
+  Mic,
   Phone,
   QrCode,
   Scissors,
+  ShieldCheck,
   User,
 } from 'lucide-react';
 import { BarbershopCatalog, buildShopMapsUrl } from '../data/catalog';
@@ -19,6 +21,7 @@ interface AuthScreenProps {
   initialPhone: string;
   initialName: string;
   onSignIn: (phone: string, name: string) => void;
+  onQuickVoiceEnter: (asOwner: boolean) => void;
 }
 
 export function AuthScreen({
@@ -27,6 +30,7 @@ export function AuthScreen({
   initialPhone,
   initialName,
   onSignIn,
+  onQuickVoiceEnter,
 }: AuthScreenProps) {
   const [phone, setPhone] = useState(initialPhone);
   const [name, setName] = useState(initialName);
@@ -249,6 +253,30 @@ export function AuthScreen({
               >
                 {t(language, 'Entrar con teléfono', 'Sign in with phone')}
               </button>
+
+              <div className="pt-2">
+                <div className="mb-2 text-center text-[11px] uppercase tracking-wider text-catrin-muted">
+                  {t(language, 'O entra directo al mensajero de voz', 'Or jump straight into Live Voice Chat')}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onQuickVoiceEnter(false)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-catrin-gold/40 bg-catrin-ink/80 px-3 py-2.5 text-xs font-semibold text-catrin-gold-light transition hover:border-catrin-gold"
+                  >
+                    <Mic className="h-3.5 w-3.5" />
+                    <span>{t(language, 'Voz Cliente', 'Client Voice')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onQuickVoiceEnter(true)}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-950/50 px-3 py-2.5 text-xs font-semibold text-emerald-300 transition hover:border-emerald-400"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>{t(language, 'Control Barbería', 'Shop Control')}</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="mt-5 border-t border-white/10 pt-4 text-center text-[11px] text-catrin-muted">
