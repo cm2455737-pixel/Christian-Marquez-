@@ -205,7 +205,7 @@ export const LocalReferralStore = {
     return {
       valid: true,
       normalizedCode: normalized,
-      discountUsd: BarbershopCatalog.REFERRAL_DISCOUNT_USD,
+      discountUsd: BarbershopCatalog.REFERRAL_DISCOUNT_MXN,
     };
   },
 
@@ -233,7 +233,7 @@ export const LocalReferralStore = {
         codeUsed: `PTS-${BarbershopCatalog.POINTS_REDEMPTION_COST}`,
         pointsDelta: -BarbershopCatalog.POINTS_REDEMPTION_COST,
         discountUsd: params.discountUsd,
-        summary: `Canje de ${BarbershopCatalog.POINTS_REDEMPTION_COST} pts (-$${params.discountUsd})`,
+        summary: `Canje de ${BarbershopCatalog.POINTS_REDEMPTION_COST} pts (-$${params.discountUsd} MXN)`,
         createdAt: Date.now(),
       });
     } else if (
@@ -247,7 +247,7 @@ export const LocalReferralStore = {
         codeUsed: normalizedCode,
         pointsDelta: 0,
         discountUsd: params.discountUsd,
-        summary: `Descuento referido ${normalizedCode} (-$${params.discountUsd})`,
+        summary: `Descuento referido ${normalizedCode} (-$${params.discountUsd} MXN)`,
         createdAt: Date.now(),
       });
 

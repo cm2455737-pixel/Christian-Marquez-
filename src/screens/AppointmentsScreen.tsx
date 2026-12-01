@@ -10,14 +10,17 @@ import {
   QrCode,
   RefreshCw,
   Server,
-  Sparkles,
   Trash2,
+  Video,
   XCircle,
 } from 'lucide-react';
+import { PhoneWidget } from '../components/PhoneWidget';
 import { QrPassCard } from '../components/QrCodeCanvas';
+import { VideoPlayerCard } from '../components/VideoPlayerCard';
 import { BarbershopCatalog, DateUtils, formatInstagramSummary } from '../data/catalog';
 import { AppStrings, t } from '../data/localization';
 import { LocalBookingsStore } from '../data/storage';
+import { buildAudioDataUri, buildVideoDataUri } from '../hooks/useVoiceMessenger';
 import type { AiHistoryRecord, AppLanguage, Booking } from '../types';
 
 interface AppointmentsScreenProps {
@@ -202,6 +205,18 @@ export function AppointmentsScreen({
                         </span>
                       </div>
 
+                      {booking.clientPhone && (
+                        <div className="mt-2">
+                          <PhoneWidget
+                            phone={booking.clientPhone}
+                            language={language}
+                            onCopyText={onCopyText}
+                            compact
+                            showNumber
+                          />
+                        </div>
+                      )}
+
                       {booking.notes && (
                         <p className="small fst-italic mt-2 mb-0" style={{ color: '#969084' }}>
                           “{booking.notes}”
@@ -212,7 +227,7 @@ export function AppointmentsScreen({
                     <div className="col-12 col-sm-4 text-sm-end">
                       <div className="d-inline-flex align-items-center gap-2">
                         <span className="font-display fs-3 tabular-nums" style={{ color: '#f3e3b8' }}>
-                          ${booking.price} USD
+                          ${booking.price} MXN
                         </span>
                         {booking.discountUsd > 0 && (
                           <span
@@ -223,7 +238,7 @@ export function AppointmentsScreen({
                               color: '#6bbf8e',
                             }}
                           >
-                            -${booking.discountUsd}
+                            -${booking.discountUsd} MXN
                           </span>
                         )}
                       </div>
@@ -457,7 +472,7 @@ export function AppointmentsScreen({
         )}
       </section>
 
-      {/* Expandable Local Cache & AI History */}
+      {/* Expandable Local Cache & Chat History */}
       <section className="card catrin-bs-card">
         <button
           type="button"
@@ -468,11 +483,11 @@ export function AppointmentsScreen({
             <Database size={20} style={{ color: '#dfbe76' }} />
             <div>
               <h2 className="font-display fs-5 mb-0" style={{ color: '#faf7f0' }}>
-                {t(language, 'Historial de Daniel IA y Caché Local', 'Daniel AI History & Local Cache')}
+                {t(language, 'Historial de Chat y Caché Local', 'Chat History & Local Cache')}
               </h2>
               <p className="small mb-0 tabular-nums" style={{ color: '#969084' }}>
                 {bookings.length} {t(language, 'citas locales', 'cached bookings')} · {aiHistory.length}{' '}
-                {t(language, 'consultas IA', 'AI records')}
+                {t(language, 'notas guardadas', 'saved notes')}
               </p>
             </div>
           </div>
@@ -487,7 +502,7 @@ export function AppointmentsScreen({
           <div className="card-body border-top border-secondary border-opacity-25 p-4 small">
             <div className="d-flex align-items-center justify-content-between mb-3">
               <span className="text-uppercase fw-semibold" style={{ fontSize: '0.7rem', color: '#969084' }}>
-                {t(language, 'Últimas consultas con Daniel', 'Recent Daniel AI Interactions')}
+                {t(language, 'Últimos mensajes de voz y video', 'Recent Voice & Video Notes')}
               </span>
               {aiHistory.length > 0 && (
                 <button
@@ -501,7 +516,7 @@ export function AppointmentsScreen({
                   }}
                 >
                   <Trash2 size={12} />
-                  {t(language, 'Limpiar historial IA', 'Clear AI history')}
+                  {t(language, 'Limpiar historial', 'Clear history')}
                 </button>
               )}
             </div>
@@ -510,41 +525,90 @@ export function AppointmentsScreen({
               <p className="mb-0" style={{ color: '#969084' }}>
                 {t(
                   language,
-                  'Aún no hay conversaciones o transcripciones guardadas.',
-                  'No saved Daniel AI conversations or transcripts yet.'
+                  'Aún no hay mensajes de voz o video guardados en caché local.',
+                  'No saved voice or video messages in local cache yet.'
                 )}
               </p>
             ) : (
-              <div className="list-group gap-2 overflow-auto" style={{ maxHeight: 290 }}>
-                {aiHistory.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() =>
-                      onCopyText(
-                        item.response,
-                        t(language, 'Respuesta copiada', 'Response copied')
-                      )
-                    }
-                    className="list-group-item list-group-item-action rounded-4 p-3 text-start border"
-                  >
-                    <div className="d-flex align-items-center justify-content-between mb-1" style={{ fontSize: '0.72rem', color: '#969084' }}>
-                      <span className="d-inline-flex align-items-center gap-1 fw-semibold" style={{ color: '#dfbe76' }}>
-                        <Sparkles size={12} />
-                        {item.kind} · {item.modelId}
-                      </span>
-                      <span className="tabular-nums">
-                        {new Date(item.createdAt).toLocaleDateString()}
-                      </span>
+              <div className="list-group gap-2 overflow-auto" style={{ maxHeight: 420 }}>
+                {aiHistory.map((item) => {
+                  const videoSrc =
+                    item.videoBase64
+                      ? buildVideoDataUri(item.videoBase64, item.videoMimeType)
+                      : undefined;
+                  const audioSrc =
+                    !videoSrc && item.audioBase64
+                      ? buildAudioDataUri(item.audioBase64, item.mimeType)
+                      : undefined;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="list-group-item rounded-4 p-3 text-start border"
+                    >
+                      <div
+                        className="d-flex align-items-center justify-content-between mb-1"
+                        style={{ fontSize: '0.72rem', color: '#969084' }}
+                      >
+                        <span
+                          className="d-inline-flex align-items-center gap-1 fw-semibold"
+                          style={{ color: '#dfbe76' }}
+                        >
+                          <Video size={12} />
+                          {item.kind} · {item.modelId}
+                        </span>
+                        <div className="d-flex align-items-center gap-2">
+                          <span className="tabular-nums">
+                            {new Date(item.createdAt).toLocaleDateString()}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onCopyText(
+                                item.response,
+                                t(language, 'Respuesta copiada', 'Response copied')
+                              )
+                            }
+                            title={t(language, 'Copiar texto', 'Copy text')}
+                            className="btn btn-sm p-1 border-0"
+                            style={{ color: '#969084' }}
+                          >
+                            <Copy size={12} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="fw-semibold mb-1" style={{ color: '#faf7f0' }}>
+                        {item.prompt}
+                      </div>
+                      {videoSrc && (
+                        <div className="my-2">
+                          <VideoPlayerCard
+                            src={videoSrc}
+                            language={language}
+                            compact
+                            title={item.prompt}
+                            durationSec={item.videoDurationSec}
+                            downloadName={`catrin-${item.id}.webm`}
+                          />
+                        </div>
+                      )}
+                      {audioSrc && (
+                        <div className="my-2">
+                          <audio
+                            controls
+                            preload="metadata"
+                            src={audioSrc}
+                            className="w-100"
+                            style={{ height: 36 }}
+                          />
+                        </div>
+                      )}
+                      <p className="mb-0 small text-truncate" style={{ color: '#d6d1c7' }}>
+                        {item.response}
+                      </p>
                     </div>
-                    <div className="fw-semibold mb-1" style={{ color: '#faf7f0' }}>
-                      {item.prompt}
-                    </div>
-                    <p className="mb-0 small text-truncate" style={{ color: '#d6d1c7' }}>
-                      {item.response}
-                    </p>
-                  </button>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

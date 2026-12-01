@@ -1,25 +1,24 @@
-import serviceClassicCut from '../assets/images/service_classic_cut_1795887318320.jpg';
-import serviceCutBeard from '../assets/images/service_cut_beard_1795887319824.jpg';
-import serviceBeardTrim from '../assets/images/service_beard_trim_1795887319717.jpg';
-import serviceKidsCut from '../assets/images/service_kids_cut_1795887321123.jpg';
-import barberCatrin from '../assets/images/barber_catrin_1795887320078.jpg';
-import barberMarco from '../assets/images/barber_marco_1795887320939.jpg';
 import type {
   AppLanguage,
   BarberProfile,
   BarberService,
   Booking,
   ClientReview,
+  CompletedHaircutPhoto,
   GalleryWork,
   ShopLocation,
 } from '../types';
+import haircutClassicCropImg from '../assets/images/haircut_classic_crop_1796076189339.jpg';
+import haircutComboExecImg from '../assets/images/haircut_combo_executive_1796076189245.jpg';
+import haircutBeardSculptImg from '../assets/images/haircut_beard_sculpt_1796076190497.jpg';
+import haircutKidsTaperImg from '../assets/images/haircut_kids_taper_1796076190527.jpg';
 
 export const BarbershopCatalog = {
   INSTAGRAM_URL: 'https://www.instagram.com/catrin_mens_barbershop/',
   INSTAGRAM_HANDLE: '@catrin_mens_barbershop',
   BARBER_ANY: 'Sin preferencia',
 
-  REFERRAL_DISCOUNT_USD: 5,
+  REFERRAL_DISCOUNT_MXN: 100,
   REFERRAL_POINTS_EARNED: 100,
   BOOKING_LOYALTY_POINTS: 50,
   POINTS_REDEMPTION_COST: 200,
@@ -34,8 +33,8 @@ export const BarbershopCatalog = {
       titleEn: "Catrin Men's Barber Shop · Puerto Peñasco",
       address: 'Av. Coahuila 444, Benito Juárez, 83554 Puerto Peñasco, Son.',
       phone: '+52 638 690 0967',
-      hoursEs: 'Lun – Sáb · 9:15 a. m. – 8:00 p. m. (apertura 9:00 a. m.)',
-      hoursEn: 'Mon – Sat · 9:15 AM – 8:00 PM (opens 9:00 AM)',
+      hoursEs: 'Lun – Sáb · 09:15 – 20:00 (apertura 09:00)',
+      hoursEn: 'Mon – Sat · 09:15 – 20:00 (opens 09:00)',
       latitude: 31.306705,
       longitude: -113.5394319,
       searchQuery: 'Av. Coahuila 444, Benito Juárez, 83554 Puerto Peñasco, Son.',
@@ -66,39 +65,39 @@ export const BarbershopCatalog = {
   services: [
     {
       name: 'Corte clásico',
-      priceUsd: 25,
+      priceMxn: 500,
       durationLabel: '45 min',
       tagline: 'Estilo limpio',
       description:
         'Cortes expertos que mezclan elegancia atemporal con precisión moderna. Sal con un estilo hecho a tu medida.',
-      imageUrl: serviceClassicCut,
+      imageUrl: '/assets/aistudio/image_21263782.png',
     },
     {
       name: 'Corte + barba',
-      priceUsd: 40,
+      priceMxn: 800,
       durationLabel: '60 min',
       tagline: 'Servicio completo',
       description:
         'Tu corte estándar elevado a otro nivel: barba, perfilado y detalle para un acabado impecable.',
-      imageUrl: serviceCutBeard,
+      imageUrl: '/assets/aistudio/image_0a7f5dd0.png',
     },
     {
       name: 'Arreglo de barba',
-      priceUsd: 20,
+      priceMxn: 400,
       durationLabel: '30 min',
       tagline: 'Perfilado y detalle',
       description:
         'Perfilado preciso de barba, patillas y contornos. El detalle que distingue tu look.',
-      imageUrl: serviceBeardTrim,
+      imageUrl: '/assets/aistudio/image_94b7a0a6.png',
     },
     {
       name: 'Corte infantil',
-      priceUsd: 20,
+      priceMxn: 400,
       durationLabel: '45 min',
       tagline: 'Para los pequeños',
       description:
         'Paciencia y estilo para los más pequeños. Un primer corte para recordar.',
-      imageUrl: serviceKidsCut,
+      imageUrl: '/assets/aistudio/image_d7083a04.png',
     },
   ] satisfies BarberService[],
 
@@ -110,36 +109,38 @@ export const BarbershopCatalog = {
       experience: '12 años',
       schedule: 'Lun – Sáb',
       bio: 'El alma de la casa. Afeitado a navaja y cortes clásicos con más de una década de oficio.',
-      imageUrl: barberCatrin,
+      imageUrl: '/assets/aistudio/image_d6a3cfd2.png',
       initials: 'CT',
     },
     {
-      name: 'Marco',
+      name: 'Jose',
       role: 'Degradados',
       specialty: 'Fades precisos',
       experience: '8 años',
       schedule: 'Lun – Sáb',
       bio: 'Transiciones limpias y contornos marcados. Si buscas un fade impecable, es tu hombre.',
-      imageUrl: barberMarco,
-      initials: 'MC',
+      imageUrl: '/assets/aistudio/image_4e091388.png',
+      initials: 'JS',
     },
     {
-      name: 'Javi',
+      name: 'Eley',
       role: 'Barba',
       specialty: 'Perfilado y detalle',
       experience: '7 años',
       schedule: 'Lun – Sáb',
       bio: 'Arquitecto de barbas: perfilado, simetría y acabado a navaja para un look definido.',
-      initials: 'JV',
+      imageUrl: '/assets/aistudio/image_5404d478.png',
+      initials: 'EL',
     },
     {
-      name: 'Diego',
+      name: 'Gema',
       role: 'Estilo',
       specialty: 'Textura y tijera',
       experience: '6 años',
       schedule: 'Lun – Sáb',
       bio: 'Textura, movimiento y acabados modernos. Ideal si quieres renovar tu estilo.',
-      initials: 'DG',
+      imageUrl: '/assets/aistudio/image_e9ea079f.png',
+      initials: 'GM',
     },
     {
       name: 'Rafa',
@@ -148,16 +149,8 @@ export const BarbershopCatalog = {
       experience: '5 años',
       schedule: 'Lun – Sáb',
       bio: 'El favorito de los pequeños: trato amable, paciencia y cortes que les encantan.',
+      imageUrl: '/assets/aistudio/image_a202a458.png',
       initials: 'RF',
-    },
-    {
-      name: 'Leo',
-      role: 'Maestro',
-      specialty: 'Corte clásico',
-      experience: '20 años',
-      schedule: 'Lun – Sáb',
-      bio: 'Décadas de experiencia en el corte tradicional. Precisión de la vieja escuela.',
-      initials: 'LE',
     },
   ] satisfies BarberProfile[],
 
@@ -190,10 +183,93 @@ export const BarbershopCatalog = {
     },
     {
       title: '‘Fachada Catrín’ — Entrada principal',
-      subtitle: '@catrin_mens_barbershop · Lun – Sáb 9:15 a. m. – 8:00 p. m.',
+      subtitle: '@catrin_mens_barbershop · Lun – Sáb 09:15 – 20:00',
       imageUrl: '/images/catrin_shop_1.jpg',
     },
   ] satisfies GalleryWork[],
+
+  completedHaircuts: [
+    {
+      id: 'cut-crop-fade',
+      imageUrl: haircutClassicCropImg,
+      serviceName: 'Corte clásico',
+      barberName: 'Jose',
+      lookTitleEs: 'Crop texturizado & Mid Fade',
+      lookTitleEn: 'Textured Crop & Mid Fade',
+      detailNoteEs: 'Degradado medio limpio con textura superior a tijera y contorno a navaja.',
+      detailNoteEn: 'Seamless mid taper fade with scissor-textured crown and razor hairline.',
+    },
+    {
+      id: 'cut-combo-exec',
+      imageUrl: haircutComboExecImg,
+      serviceName: 'Corte + barba',
+      barberName: 'Catrin',
+      lookTitleEs: 'Slick Back & Barba Esculpida',
+      lookTitleEn: 'Slick Back & Sculpted Beard',
+      detailNoteEs: 'Peinado hacia atrás con desvanecido lateral y perfilado de barba con toalla tibia.',
+      detailNoteEn: 'Clean slick-back taper paired with straight-razor beard sculpting and warm towel.',
+    },
+    {
+      id: 'cut-beard-sculpt',
+      imageUrl: haircutBeardSculptImg,
+      serviceName: 'Arreglo de barba',
+      barberName: 'Eley',
+      lookTitleEs: 'Perfilado a Navaja & Contorno',
+      lookTitleEn: 'Razor Beard Sculpt & Lineup',
+      detailNoteEs: 'Simetría en mejillas y cuello, recorte de bigote y bálsamo hidratante.',
+      detailNoteEn: 'Symmetrical cheek and neckline razor shaping, mustache trim, and conditioning balm.',
+    },
+    {
+      id: 'cut-kids-taper',
+      imageUrl: haircutKidsTaperImg,
+      serviceName: 'Corte infantil',
+      barberName: 'Rafa',
+      lookTitleEs: 'Raya Lateral Clásica Infantil',
+      lookTitleEn: 'Classic Kids Side-Part Taper',
+      detailNoteEs: 'Acabado suave a tijera y máquina con raya natural para los más pequeños.',
+      detailNoteEn: 'Gentle scissor and clipper blend with a neat side part for younger guests.',
+    },
+    {
+      id: 'cut-classic-part',
+      imageUrl: '/assets/aistudio/image_21263782.png',
+      serviceName: 'Corte clásico',
+      barberName: 'Gema',
+      lookTitleEs: 'Pompadour con Raya Marcada',
+      lookTitleEn: 'Hard-Part Pompadour Taper',
+      detailNoteEs: 'Volumen estructurado arriba con patillas desvanecidas y acabado pulido.',
+      detailNoteEn: 'Structured top volume with tapered sideburns and a clean classic silhouette.',
+    },
+    {
+      id: 'cut-combo-fade',
+      imageUrl: '/assets/aistudio/image_0a7f5dd0.png',
+      serviceName: 'Corte + barba',
+      barberName: 'Jose',
+      lookTitleEs: 'Skin Fade & Barba Definida',
+      lookTitleEn: 'Skin Fade & Defined Beard',
+      detailNoteEs: 'Transición a cero con degradado en barba y delineado preciso en pómulo.',
+      detailNoteEn: 'Zero-gap skin fade blended seamlessly into a sharp razor-lined beard.',
+    },
+    {
+      id: 'cut-beard-chair',
+      imageUrl: '/assets/aistudio/image_94b7a0a6.png',
+      serviceName: 'Arreglo de barba',
+      barberName: 'Eley',
+      lookTitleEs: 'Ritual de Navaja en Silla',
+      lookTitleEn: 'Chair Straight-Razor Trim',
+      detailNoteEs: 'Limpieza profunda de contornos a navaja tradicional con aceite esencial.',
+      detailNoteEn: 'Traditional straight-razor contour cleanup finished with aromatic beard oil.',
+    },
+    {
+      id: 'cut-kids-line',
+      imageUrl: '/assets/aistudio/image_d7083a04.png',
+      serviceName: 'Corte infantil',
+      barberName: 'Rafa',
+      lookTitleEs: 'Fade Juvenil con Volumen',
+      lookTitleEn: 'Youth Clean Taper Fade',
+      detailNoteEs: 'Corte cómodo, rápido y moderno con flequillo peinado y degradado limpio.',
+      detailNoteEn: 'Comfortable, patient session with crisp taper edges and styled top.',
+    },
+  ] satisfies CompletedHaircutPhoto[],
 
   reviews: [
     {
@@ -317,10 +393,10 @@ export function formatInstagramSummary(booking: Booking): string {
   lines.push(`Hora: ${booking.time}`);
   if (booking.discountUsd > 0) {
     lines.push(
-      `Descuento: -$${booking.discountUsd}${booking.promoCodeUsed ? ` (${booking.promoCodeUsed})` : ''}`
+      `Descuento: -$${booking.discountUsd} MXN${booking.promoCodeUsed ? ` (${booking.promoCodeUsed})` : ''}`
     );
   }
-  lines.push(`Total: $${booking.price}`);
+  lines.push(`Total: $${booking.price} MXN`);
   if (booking.notes) {
     lines.push(`Notas: ${booking.notes}`);
   }

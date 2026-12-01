@@ -70,16 +70,14 @@ export const AppStrings = {
       switch (name) {
         case 'Catrin':
           return 'Fundador · Navaja clásica';
-        case 'Marco':
+        case 'Jose':
           return 'Degradados · Fades precisos';
-        case 'Javi':
+        case 'Eley':
           return 'Barba · Perfilado y detalle';
-        case 'Diego':
+        case 'Gema':
           return 'Estilo · Textura y tijera';
         case 'Rafa':
           return 'Infantil · Paciencia y estilo';
-        case 'Leo':
-          return 'Maestro · Corte clásico';
         default:
           return '';
       }
@@ -87,16 +85,14 @@ export const AppStrings = {
     switch (name) {
       case 'Catrin':
         return 'Founder · Straight Razor';
-      case 'Marco':
+      case 'Jose':
         return 'Fades · Precision Blends';
-      case 'Javi':
+      case 'Eley':
         return 'Beards · Lineup & Detail';
-      case 'Diego':
+      case 'Gema':
         return 'Styling · Texture & Scissor';
       case 'Rafa':
         return 'Kids · Patience & Care';
-      case 'Leo':
-        return 'Master · Traditional Cuts';
       default:
         return '';
     }
@@ -107,16 +103,14 @@ export const AppStrings = {
       switch (name) {
         case 'Catrin':
           return 'El alma de la casa. Afeitado a navaja y cortes clásicos con más de una década de oficio.';
-        case 'Marco':
+        case 'Jose':
           return 'Transiciones limpias y contornos marcados. Si buscas un fade impecable, es tu hombre.';
-        case 'Javi':
+        case 'Eley':
           return 'Arquitecto de barbas: perfilado, simetría y acabado a navaja para un look definido.';
-        case 'Diego':
+        case 'Gema':
           return 'Textura, movimiento y acabados modernos. Ideal si quieres renovar tu estilo.';
         case 'Rafa':
           return 'El favorito de los pequeños: trato amable, paciencia y cortes que les encantan.';
-        case 'Leo':
-          return 'Décadas de experiencia en el corte tradicional. Precisión de la vieja escuela.';
         default:
           return '';
       }
@@ -124,16 +118,14 @@ export const AppStrings = {
     switch (name) {
       case 'Catrin':
         return 'The heart of the house. Straight-razor shaves and timeless classic cuts backed by over a decade of craft.';
-      case 'Marco':
+      case 'Jose':
         return 'Seamless transitions and razor-sharp edges. Your go-to specialist for clean skin fades.';
-      case 'Javi':
+      case 'Eley':
         return 'Beard architect: symmetrical shaping, lineups, and hot-blade detailing for a crisp finish.';
-      case 'Diego':
+      case 'Gema':
         return 'Texture, movement, and contemporary scissor work—ideal when refreshing your look.';
       case 'Rafa':
         return 'A favorite with kids: warm patience and clean cuts that little ones actually enjoy.';
-      case 'Leo':
-        return 'Decades of old-school barbering mastery with traditional shear and clipper precision.';
       default:
         return '';
     }

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { AuthProvider } from './contexts/AuthContext';
 import { MicrophoneProvider } from './contexts/MicrophoneContext';
 import './index.css';
 
@@ -20,8 +21,10 @@ console.error = (...args: unknown[]) => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <MicrophoneProvider>
-      <App />
-    </MicrophoneProvider>
+    <AuthProvider>
+      <MicrophoneProvider>
+        <App />
+      </MicrophoneProvider>
+    </AuthProvider>
   </StrictMode>
 );

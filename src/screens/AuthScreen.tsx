@@ -120,8 +120,8 @@ export function AuthScreen({
           <p className="max-w-xl text-base leading-relaxed text-catrin-warm">
             {t(
               language,
-              'Reserva cortes clásicos, fades y perfilado de barba con tu teléfono. Conserva tu pase QR, acumula puntos de lealtad y consulta al concierge Daniel.',
-              'Book classic cuts, precision fades, and beard detailing with your phone number. Keep your QR check-in pass, earn loyalty points, and chat with Daniel.'
+              'Reserva cortes clásicos, fades y perfilado de barba con tu teléfono. Conserva tu pase QR, acumula puntos de lealtad y escribe por el chat en vivo.',
+              'Book classic cuts, precision fades, and beard detailing with your phone number. Keep your QR check-in pass, earn loyalty points, and connect via Live Chat.'
             )}
           </p>
 

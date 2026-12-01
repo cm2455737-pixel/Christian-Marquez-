@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ClientProfileStore, LocalAiHistoryStore } from '../data/storage';
-import type { AiHistoryRecord, MessengerMessage, MessengerRole } from '../types';
+import type { AiHistoryRecord, ChatBotAction, MessengerMessage, MessengerRole } from '../types';
 
 const CLIENT_ID_KEY = 'catrin_messenger_client_id_v1';
 const ROLE_KEY = 'catrin_messenger_role_v1';
@@ -847,6 +847,35 @@ export function useVoiceMessenger({
     [clientId, handleIncomingSingle, persistMessageLocally, postMessageToServer, senderPhone]
   );
 
+  const sendBotMessage = useCallback(
+    async (params: { text: string; botActions?: ChatBotAction[] }): Promise<boolean> => {
+      const cleanText = params.text.trim();
+      if (!cleanText) return false;
+
+      const botMsg: MessengerMessage = {
+        id: `bot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        senderId: 'catrin-bot',
+        senderRole: 'bot',
+        senderName: 'Catrin Bot',
+        text: cleanText,
+        isVoice: false,
+        botActions: params.botActions,
+        createdAt: new Date().toISOString(),
+      };
+
+      handleIncomingSingle(botMsg, false);
+
+      try {
+        const remoteSaved = await postMessageToServer(botMsg);
+        persistMessageLocally(remoteSaved);
+      } catch {
+        // Already persisted locally
+      }
+      return true;
+    },
+    [handleIncomingSingle, persistMessageLocally, postMessageToServer]
+  );
+
   const deleteMessage = useCallback(
     async (messageId: string) => {
       if (!messageId) return;
@@ -917,6 +946,7 @@ export function useVoiceMessenger({
     uploadAudioBlob,
     uploadVideoBlob,
     sendMessage,
+    sendBotMessage,
     deleteMessage,
     clearMessenger,
     isSpeechActive,

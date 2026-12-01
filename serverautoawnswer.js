@@ -15,6 +15,10 @@
 
 "use strict";
 
+if (process.stdout) process.stdout.on("error", () => {});
+if (process.stderr) process.stderr.on("error", () => {});
+if (process.stdin) process.stdin.on("error", () => {});
+
 const http = require("http");
 const fs   = require("fs");
 const path = require("path");
@@ -187,7 +191,7 @@ function serveStatic(req, res) {
 
 // ─── REQUEST HANDLER ─────────────────────────────────────────────────────────
 
-const server = http.createServer(async (req, res) => {
+async function requestHandler(req, res) {
   const url      = new URL(req.url, `http://localhost:${PORT}`);
   const { pathname } = url;
   const method   = req.method.toUpperCase();
@@ -217,22 +221,25 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { services: SERVICES, barbers: BARBERS, times: TIMES });
   }
 
-  // ── GET /api/slots?date=YYYY-MM-DD ───────────────────────────────────────
+  // ── GET /api/slots?date=YYYY-MM-DD[&barber=Name] ─────────────────────────
   if (method === "GET" && pathname === "/api/slots") {
-    const date = url.searchParams.get("date");
+    const date   = url.searchParams.get("date");
+    const barber = url.searchParams.get("barber") || "Sin preferencia";
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date))
       return sendJson(res, 400, { error: "Provide ?date=YYYY-MM-DD" });
 
     const bookings  = readBookings();
     const bookedMap = {};
-    bookings.filter(b => b.date === date).forEach(b => { bookedMap[b.time] = b.name; });
+    bookings
+      .filter(b => b.date === date && (barber === "Sin preferencia" || b.barber === "Sin preferencia" || b.barber === barber))
+      .forEach(b => { bookedMap[b.time] = b.name; });
 
     const slots = TIMES.map(t => ({
       time:      t,
       available: !bookedMap[t],
       ...(bookedMap[t] ? { bookedBy: "—" } : {}),  // keep name private
     }));
-    return sendJson(res, 200, { date, slots });
+    return sendJson(res, 200, { date, barber, slots });
   }
 
   // ── GET /api/bookings ────────────────────────────────────────────────────
@@ -317,6 +324,19 @@ const server = http.createServer(async (req, res) => {
 
   res.writeHead(405, { "Content-Type": "text/plain; charset=utf-8" });
   res.end("Method Not Allowed");
+}
+
+process.on("uncaughtException", err => {
+  console.error("Uncaught exception:", err);
+});
+process.on("unhandledRejection", reason => {
+  console.error("Unhandled rejection:", reason);
+});
+
+const server = http.createServer(requestHandler);
+
+server.on("error", err => {
+  console.error("Main server error:", err.message);
 });
 
 server.listen(PORT, () => {
@@ -325,9 +345,24 @@ server.listen(PORT, () => {
   console.log(`   API endpoints:`);
   console.log(`     GET  /api/health`);
   console.log(`     GET  /api/services`);
-  console.log(`     GET  /api/slots?date=YYYY-MM-DD`);
+  console.log(`     GET  /api/slots?date=YYYY-MM-DD[&barber=Name]`);
   console.log(`     GET  /api/bookings[?date=&barber=&page=&limit=]`);
   console.log(`     GET  /api/bookings/:id`);
   console.log(`     POST /api/bookings`);
   console.log(`     DELETE /api/bookings/:id\n`);
 });
+
+const ALT_PORT = PORT === 6000 ? 3000 : (PORT === 3000 ? 6000 : null);
+if (ALT_PORT) {
+  try {
+    const altServer = http.createServer(requestHandler);
+    altServer.on("error", err => {
+      console.warn(`Alt port ${ALT_PORT} unavailable:`, err.message);
+    });
+    altServer.listen(ALT_PORT, () => {
+      console.log(`   Also active on http://localhost:${ALT_PORT}/`);
+    });
+  } catch (err) {
+    console.warn("Could not start alt server:", err.message);
+  }
+}

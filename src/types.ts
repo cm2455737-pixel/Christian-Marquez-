@@ -6,7 +6,7 @@ export type BookingStatus = 'pending' | 'cancelled';
 
 export interface BarberService {
   name: string;
-  priceUsd: number;
+  priceMxn: number;
   durationLabel: string;
   tagline: string;
   description: string;
@@ -28,6 +28,17 @@ export interface GalleryWork {
   title: string;
   subtitle: string;
   imageUrl: string;
+}
+
+export interface CompletedHaircutPhoto {
+  id: string;
+  imageUrl: string;
+  serviceName: string;
+  barberName: string;
+  lookTitleEs: string;
+  lookTitleEn: string;
+  detailNoteEs: string;
+  detailNoteEn: string;
 }
 
 export interface ClientReview {
@@ -150,29 +161,15 @@ export interface AiHistoryRecord {
   createdIso?: string;
 }
 
-export type CatrinAiModelMode = 'FLASH_FAST' | 'FLASH_BALANCED';
+export type MessengerRole = 'client' | 'owner' | 'bot';
 
-export type CatrinVoicePersona = 'Fenrir' | 'Puck' | 'Charon' | 'Aoede';
-
-export interface MapsGroundingSource {
-  title: string;
-  uri: string;
-  placeId?: string;
+export interface ChatBotAction {
+  label: string;
+  type: 'book' | 'service' | 'appointments' | 'contact' | 'map';
+  serviceName?: string;
+  barberName?: string;
+  href?: string;
 }
-
-export interface DanielMessage {
-  id: string;
-  text: string;
-  fromUser: boolean;
-  isStreaming?: boolean;
-  modelLabel?: string;
-  mapsSources?: MapsGroundingSource[];
-  showServicesShortcut?: boolean;
-  showBookingShortcut?: boolean;
-  audioUrl?: string;
-}
-
-export type MessengerRole = 'client' | 'owner';
 
 export interface MessengerMessage {
   id: string;
@@ -190,15 +187,6 @@ export interface MessengerMessage {
   isVideo?: boolean;
   videoDurationSec?: number;
   gifUrl?: string;
+  botActions?: ChatBotAction[];
   createdAt: string;
-}
-
-export interface BookingAssistantDraft {
-  service?: string;
-  barber?: string;
-  date?: string;
-  time?: string;
-  clientName?: string;
-  clientPhone?: string;
-  notes?: string;
 }

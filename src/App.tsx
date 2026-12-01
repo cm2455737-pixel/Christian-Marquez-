@@ -10,7 +10,8 @@ import {
   Volume2,
 } from 'lucide-react';
 import { BookingConfirmationModal } from './components/BookingConfirmationModal';
-import { DanielAiSheet } from './components/DanielAiSheet';
+import { LiveMessengerSheet } from './components/LiveMessengerSheet';
+import { useAuth } from './contexts/AuthContext';
 import { useVoiceMessenger } from './hooks/useVoiceMessenger';
 import { BarbershopCatalog, DateUtils } from './data/catalog';
 import { t } from './data/localization';
@@ -43,12 +44,16 @@ function initialBookableDate(): string {
 }
 
 export function App() {
+  const { user: authUser, idToken, signInWithGoogle, signOut: firebaseSignOut } = useAuth();
   const [language, setLanguage] = useState<AppLanguage>('ES');
   const [route, setRoute] = useState<AppRoute>('home');
   const [profile, setProfile] = useState(() => ClientProfileStore.load());
   const [isSignedIn, setIsSignedIn] = useState(() => ClientProfileStore.isPhoneSessionActive());
 
-  const userId = useMemo(() => ClientProfileStore.getUserId(profile), [profile]);
+  const userId = useMemo(() => {
+    if (authUser) return authUser.uid;
+    return ClientProfileStore.getUserId(profile);
+  }, [authUser, profile]);
 
   const [bookings, setBookings] = useState<Booking[]>(() =>
     LocalBookingsStore.getForUser(ClientProfileStore.getUserId(ClientProfileStore.load()))
@@ -76,10 +81,9 @@ export function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  // Daniel AI / Live Voice Messenger Drawer state
-  const [danielOpen, setDanielOpen] = useState(false);
-  const [danielPrompt, setDanielPrompt] = useState<string | null>(null);
-  const [danielMapsFlag, setDanielMapsFlag] = useState(false);
+  // Live Voice Messenger state
+  const [messengerOpen, setMessengerOpen] = useState(false);
+  const [studioTab, setStudioTab] = useState<'barbers' | 'gallery' | 'video'>('barbers');
 
   // Booking form state
   const [form, setForm] = useState<BookingFormState>(() => ({
@@ -110,10 +114,10 @@ export function App() {
     userId,
     senderName: profile.name || profile.phone || 'Cliente',
     senderPhone: profile.phone,
-    isSheetVisible: danielOpen,
+    isSheetVisible: messengerOpen,
     onLocalHistoryChanged: setAiHistory,
     onIncomingVoiceNotification: (msg) => {
-      if (!danielOpen) {
+      if (!messengerOpen) {
         showToast(
           msg.isVoice
             ? t(
@@ -222,7 +226,10 @@ export function App() {
     showToast(t(language, 'Sesión iniciada', 'Signed in'));
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    if (authUser) {
+      await firebaseSignOut();
+    }
     ClientProfileStore.setPhoneSessionActive(false);
     setIsSignedIn(false);
     setRoute('home');
@@ -251,8 +258,8 @@ export function App() {
       referralError: null,
       referralFeedback: t(
         language,
-        `Código ${check.normalizedCode} aplicado (-$${check.discountUsd} USD).`,
-        `Code ${check.normalizedCode} applied (-$${check.discountUsd} USD).`
+        `Código ${check.normalizedCode} aplicado (-$${check.discountUsd} MXN).`,
+        `Code ${check.normalizedCode} applied (-$${check.discountUsd} MXN).`
       ),
     }));
   };
@@ -262,7 +269,7 @@ export function App() {
       ...prev,
       appliedReferralCode: null,
       referralCodeInput: '',
-      discountUsd: prev.redeemPointsSelected ? BarbershopCatalog.REFERRAL_DISCOUNT_USD : 0,
+      discountUsd: prev.redeemPointsSelected ? BarbershopCatalog.REFERRAL_DISCOUNT_MXN : 0,
       referralFeedback: null,
       referralError: null,
     }));
@@ -275,13 +282,13 @@ export function App() {
         ...prev,
         redeemPointsSelected: nextRedeem,
         appliedReferralCode: nextRedeem ? null : prev.appliedReferralCode,
-        discountUsd: nextRedeem ? BarbershopCatalog.REFERRAL_DISCOUNT_USD : 0,
+        discountUsd: nextRedeem ? BarbershopCatalog.REFERRAL_DISCOUNT_MXN : 0,
         referralError: null,
         referralFeedback: nextRedeem
           ? t(
               language,
-              `Canje activo: -${BarbershopCatalog.POINTS_REDEMPTION_COST} pts (-$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD).`,
-              `Points redemption active: -${BarbershopCatalog.POINTS_REDEMPTION_COST} pts (-$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD).`
+              `Canje activo: -${BarbershopCatalog.POINTS_REDEMPTION_COST} pts (-$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN).`,
+              `Points redemption active: -${BarbershopCatalog.POINTS_REDEMPTION_COST} pts (-$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN).`
             )
           : null,
       };
@@ -329,9 +336,15 @@ export function App() {
     setForm((prev) => ({ ...prev, isSubmitting: true, errorMessage: null }));
 
     try {
+      const authHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (idToken) {
+        authHeaders.Authorization = `Bearer ${idToken}`;
+      }
       const res = await fetch('/api/bookings', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({
           userId,
           name: cleanName,
@@ -514,9 +527,7 @@ export function App() {
       clientName: saved.name || prev.clientName,
     }));
     messenger.setRole(asOwner ? 'owner' : 'client');
-    setDanielPrompt(null);
-    setDanielMapsFlag(false);
-    setDanielOpen(true);
+    setMessengerOpen(true);
   };
 
   if (!isSignedIn) {
@@ -543,10 +554,12 @@ export function App() {
     { id: 'contact', label: t(language, 'Contacto', 'Contact'), icon: MapPin },
   ];
 
-  const openDaniel = (prompt?: string, useMaps = false) => {
-    setDanielPrompt(prompt ?? null);
-    setDanielMapsFlag(useMaps);
-    setDanielOpen(true);
+  const openMessenger = () => {
+    setMessengerOpen(true);
+  };
+
+  const openAssistant = (_prompt?: string) => {
+    setMessengerOpen(true);
   };
 
   return (
@@ -585,7 +598,10 @@ export function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setRoute(item.id)}
+                  onClick={() => {
+                    if (item.id === 'studio') setStudioTab('barbers');
+                    setRoute(item.id);
+                  }}
                   className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                     active
                       ? 'border border-catrin-gold/40 bg-catrin-gold/15 text-catrin-gold-light'
@@ -618,19 +634,65 @@ export function App() {
               ))}
             </div>
 
-            <span className="hidden text-xs text-catrin-muted lg:inline tabular-nums">
-              {profile.name || profile.phone}
-            </span>
-
-            <button
-              type="button"
-              onClick={handleSignOut}
-              title={t(language, 'Cerrar sesión', 'Sign out')}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-catrin-panel px-2.5 py-1.5 text-xs text-catrin-warm transition hover:border-catrin-gold/40 hover:text-catrin-cream"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{t(language, 'Salir', 'Sign out')}</span>
-            </button>
+            {authUser ? (
+              <div className="flex items-center gap-2">
+                {authUser.photoURL ? (
+                  <img
+                    src={authUser.photoURL}
+                    alt={authUser.displayName || 'Usuario'}
+                    className="h-6 w-6 rounded-full border border-catrin-gold/50 object-cover"
+                  />
+                ) : null}
+                <span className="hidden text-xs text-catrin-cream lg:inline font-medium">
+                  {authUser.displayName || authUser.email || profile.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  title={t(language, 'Cerrar sesión', 'Sign out')}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-catrin-panel px-2.5 py-1.5 text-xs text-catrin-warm transition hover:border-catrin-gold/40 hover:text-catrin-cream"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">{t(language, 'Salir', 'Sign out')}</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const signedUser = await signInWithGoogle();
+                    if (signedUser) {
+                      if (signedUser.displayName && !profile.name) {
+                        const updated = ClientProfileStore.save(signedUser.displayName, profile.phone, true);
+                        setProfile(updated);
+                      }
+                      setIsSignedIn(true);
+                      showToast(t(language, '¡Bienvenido con Google!', 'Welcome via Google!'));
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-catrin-gold/40 bg-catrin-gold/15 px-2.5 py-1.5 text-xs font-semibold text-catrin-gold-light transition hover:bg-catrin-gold/25"
+                >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24">
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                  </svg>
+                  <span>{t(language, 'Entrar con Google', 'Sign in with Google')}</span>
+                </button>
+                {isSignedIn && (
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    title={t(language, 'Cerrar sesión', 'Sign out')}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-catrin-panel px-2.5 py-1.5 text-xs text-catrin-warm transition hover:border-catrin-gold/40 hover:text-catrin-cream"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </header>
@@ -646,12 +708,17 @@ export function App() {
               updateForm({ selectedService: serviceName });
               setRoute('booking');
             }}
-            onOpenDaniel={openDaniel}
-            onOpenLiveVoice={() => openDaniel()}
+            onOpenLiveVoice={openMessenger}
+            onOpenAssistant={openAssistant}
+            onOpenVideoPlayer={() => {
+              setStudioTab('video');
+              setRoute('studio');
+            }}
             liveOnlineCount={messenger.onlineCount}
             liveUnreadCount={messenger.unreadCount}
             referralProfile={referralProfile}
             nextPendingBooking={nextPendingBooking}
+            bookings={bookings}
             onCopyText={copyText}
           />
         )}
@@ -664,6 +731,7 @@ export function App() {
             slotsForDate={mergedSlotsForDate}
             isLoadingSlots={isLoadingSlots}
             referralProfile={referralProfile}
+            bookings={bookings}
             onApplyReferralCode={handleApplyReferralCode}
             onClearReferralCode={handleClearReferralCode}
             onToggleRedeemPoints={handleToggleRedeemPoints}
@@ -681,7 +749,7 @@ export function App() {
             onClearAiHistory={() => {
               LocalAiHistoryStore.clearForUser(userId);
               setAiHistory([]);
-              showToast(t(language, 'Historial IA limpiado', 'AI history cleared'));
+              showToast(t(language, 'Historial local limpiado', 'Local history cleared'));
             }}
             onGoToBooking={() => setRoute('booking')}
             onCopyText={copyText}
@@ -691,8 +759,19 @@ export function App() {
         {route === 'studio' && (
           <StudioScreen
             language={language}
+            initialTab={studioTab}
+            savedVideos={aiHistory.filter((r) => Boolean(r.videoBase64) || Boolean(r.isVideo))}
+            onOpenVideoChat={openMessenger}
             onSelectBarberAndBook={(barberName) => {
               updateForm({ selectedBarber: barberName, selectedTime: '' });
+              setRoute('booking');
+            }}
+            onSelectServiceAndBook={(serviceName, barberName) => {
+              updateForm({
+                selectedService: serviceName,
+                ...(barberName ? { selectedBarber: barberName } : {}),
+                selectedTime: '',
+              });
               setRoute('booking');
             }}
             onGoToBooking={() => setRoute('booking')}
@@ -704,16 +783,6 @@ export function App() {
             language={language}
             userCoords={userCoords}
             onUpdateUserCoords={setUserCoords}
-            onAskDanielMaps={() =>
-              openDaniel(
-                t(
-                  language,
-                  '¿Cómo llegar a Catrin Men’s Barber Shop en Av. Coahuila 444 Puerto Peñasco y qué referencias hay cerca?',
-                  'How do I reach Catrin Men’s Barber Shop at Av. Coahuila 444 Puerto Peñasco and what landmarks are nearby?'
-                ),
-                true
-              )
-            }
             onGoToBooking={() => setRoute('booking')}
             referralProfile={referralProfile}
             referralEvents={referralEvents}
@@ -734,7 +803,10 @@ export function App() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setRoute(item.id)}
+              onClick={() => {
+                if (item.id === 'studio') setStudioTab('barbers');
+                setRoute(item.id);
+              }}
               className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[10px] font-semibold ${
                 active ? 'text-catrin-gold-light' : 'text-catrin-muted'
               }`}
@@ -747,12 +819,12 @@ export function App() {
       </nav>
 
       {/* Floating Blocked Autoplay Alert Banner when Drawer is Closed */}
-      {!danielOpen && messenger.blockedAutoPlayMsg && (
+      {!messengerOpen && messenger.blockedAutoPlayMsg && (
         <button
           type="button"
           onClick={() => {
             void messenger.unlockAudioAndPlayPending();
-            openDaniel();
+            openMessenger();
           }}
           className="fixed bottom-36 right-4 z-40 inline-flex items-center gap-2 rounded-2xl border border-emerald-400/60 bg-emerald-950/95 px-3.5 py-2.5 text-xs font-semibold text-emerald-200 shadow-2xl backdrop-blur md:bottom-20 md:right-6"
         >
@@ -770,7 +842,7 @@ export function App() {
       {/* Floating Voice Messenger & Booking Trigger */}
       <button
         type="button"
-        onClick={() => openDaniel()}
+        onClick={openMessenger}
         className="catrin-gold-btn fixed bottom-20 right-4 z-40 inline-flex items-center gap-2 rounded-2xl px-4 py-3 text-xs font-bold shadow-2xl transition md:bottom-6 md:right-6"
       >
         <span
@@ -787,35 +859,23 @@ export function App() {
         )}
       </button>
 
-      {/* Voice Messenger & Booking Drawer */}
-      <DanielAiSheet
-        isOpen={danielOpen}
-        onClose={() => setDanielOpen(false)}
+      {/* Voice Messenger & Chat Drawer */}
+      <LiveMessengerSheet
+        isOpen={messengerOpen}
+        onClose={() => setMessengerOpen(false)}
         language={language}
-        userCoords={userCoords}
-        initialPrompt={danielPrompt}
-        initialUseMaps={danielMapsFlag}
-        onClearInitialPrompt={() => {
-          setDanielPrompt(null);
-          setDanielMapsFlag(false);
-        }}
-        onSelectService={(serviceName) => {
-          updateForm({ selectedService: serviceName });
+        clientName={profile.name || ''}
+        referralProfile={referralProfile}
+        nextPendingBooking={nextPendingBooking}
+        onSelectService={(serviceName, barberName) => {
+          updateForm({
+            selectedService: serviceName,
+            ...(barberName ? { selectedBarber: barberName, selectedTime: '' } : {}),
+          });
           setRoute('booking');
         }}
-        onOpenBooking={() => {
-          setDanielOpen(false);
-          setRoute('appointments');
-        }}
-        onSaveAiRecord={(rec) => {
-          const next = LocalAiHistoryStore.addRecord(rec);
-          setAiHistory(next);
-        }}
-        userId={userId}
-        clientName={profile.name || ''}
-        clientPhone={profile.phone || ''}
+        onNavigate={setRoute}
         messenger={messenger}
-        onCopyText={copyText}
       />
 
       {/* Booking Confirmation QR Modal */}

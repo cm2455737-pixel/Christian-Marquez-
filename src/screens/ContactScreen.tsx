@@ -12,9 +12,9 @@ import {
   Phone,
   Share2,
   ShieldAlert,
-  Sparkles,
   X,
 } from 'lucide-react';
+import { PhoneWidget } from '../components/PhoneWidget';
 import { ShopGoogleMap } from '../components/ShopGoogleMap';
 import {
   BarbershopCatalog,
@@ -28,7 +28,6 @@ interface ContactScreenProps {
   language: AppLanguage;
   userCoords: [number, number] | null;
   onUpdateUserCoords: (coords: [number, number]) => void;
-  onAskDanielMaps: () => void;
   onGoToBooking: () => void;
   referralProfile: ReferralProfile;
   referralEvents: ReferralEvent[];
@@ -39,7 +38,6 @@ export function ContactScreen({
   language,
   userCoords,
   onUpdateUserCoords,
-  onAskDanielMaps,
   onGoToBooking,
   referralProfile,
   referralEvents,
@@ -91,8 +89,8 @@ export function ContactScreen({
   const handleShareReferral = async () => {
     const shareText = t(
       language,
-      `Usa mi código ${referralProfile.inviteCode} en Catrin Men's Barbershop y recibe -$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD en tu cita.`,
-      `Use my code ${referralProfile.inviteCode} at Catrin Men's Barbershop for -$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD off.`
+      `Usa mi código ${referralProfile.inviteCode} en Catrin Men's Barbershop y recibe -$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN en tu cita.`,
+      `Use my code ${referralProfile.inviteCode} at Catrin Men's Barbershop for -$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN off.`
     );
     if (navigator.share) {
       try {
@@ -199,15 +197,6 @@ export function ContactScreen({
               <ExternalLink className="h-3.5 w-3.5 text-catrin-gold-bright" />
               {t(language, 'Ficha Google Maps', 'Google Maps Listing')}
             </a>
-
-            <button
-              type="button"
-              onClick={onAskDanielMaps}
-              className="inline-flex items-center gap-2 rounded-xl border border-catrin-gold/35 bg-catrin-ink px-4 py-2.5 text-xs font-semibold text-catrin-gold-light transition hover:border-catrin-gold"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Daniel + Maps
-            </button>
           </div>
         </section>
 
@@ -219,20 +208,28 @@ export function ContactScreen({
             </h2>
 
             <div className="space-y-3 text-sm">
-              <a
-                href={`tel:${shop.phone.replace(/\s+/g, '')}`}
-                className="flex items-center gap-3 rounded-2xl border border-white/10 bg-catrin-ink p-3.5 transition hover:border-catrin-gold/40"
-              >
-                <Phone className="h-4 w-4 shrink-0 text-catrin-gold-bright" />
-                <div>
-                  <div className="text-[11px] uppercase tracking-wider text-catrin-muted">
-                    {t(language, 'Teléfono directo', 'Direct Phone')}
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-catrin-ink p-3.5 transition hover:border-catrin-gold/40">
+                <a
+                  href={`tel:${shop.phone.replace(/\s+/g, '')}`}
+                  className="flex items-center gap-3"
+                >
+                  <Phone className="h-4 w-4 shrink-0 text-catrin-gold-bright" />
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-catrin-muted">
+                      {t(language, 'Teléfono directo', 'Direct Phone')}
+                    </div>
+                    <div className="font-mono font-semibold text-catrin-cream tabular-nums">
+                      {shop.phone}
+                    </div>
                   </div>
-                  <div className="font-mono font-semibold text-catrin-cream tabular-nums">
-                    {shop.phone}
-                  </div>
-                </div>
-              </a>
+                </a>
+                <PhoneWidget
+                  phone={shop.phone}
+                  language={language}
+                  onCopyText={onCopyText}
+                  compact
+                />
+              </div>
 
               <div className="flex items-start gap-3 rounded-2xl border border-white/10 bg-catrin-ink p-3.5">
                 <Clock className="mt-0.5 h-4 w-4 shrink-0 text-catrin-gold-bright" />

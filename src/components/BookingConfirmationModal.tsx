@@ -119,7 +119,7 @@ export function BookingConfirmationModal({
                     </div>
                     <div className="d-flex align-items-center gap-2">
                       <span className="fw-semibold tabular-nums" style={{ color: '#f3e3b8' }}>
-                        ${booking.price} USD
+                        ${booking.price} MXN
                       </span>
                       {booking.discountUsd > 0 && (
                         <span
@@ -130,7 +130,7 @@ export function BookingConfirmationModal({
                             color: '#6bbf8e',
                           }}
                         >
-                          -${booking.discountUsd}
+                          -${booking.discountUsd} MXN
                         </span>
                       )}
                     </div>

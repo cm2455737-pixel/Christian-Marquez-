@@ -8,12 +8,15 @@ import {
   Instagram,
   MapPin,
   Mic,
+  Play,
   Scissors,
   Share2,
   Sparkles,
   Star,
 } from 'lucide-react';
+import { PhoneWidget } from '../components/PhoneWidget';
 import { QrCodeCanvas } from '../components/QrCodeCanvas';
+import { ShopAnalyticsChart } from '../components/ShopAnalyticsChart';
 import { BarbershopCatalog, buildShopMapsUrl, DateUtils } from '../data/catalog';
 import { AppStrings, t } from '../data/localization';
 import type { AppLanguage, AppRoute, Booking, ReferralProfile } from '../types';
@@ -23,12 +26,14 @@ interface HomeScreenProps {
   onToggleLanguage: (lang: AppLanguage) => void;
   onNavigate: (route: AppRoute) => void;
   onSelectService: (serviceName: string) => void;
-  onOpenDaniel: (prompt?: string, useMaps?: boolean) => void;
   onOpenLiveVoice: () => void;
+  onOpenAssistant: (prompt?: string) => void;
+  onOpenVideoPlayer: () => void;
   liveOnlineCount?: number;
   liveUnreadCount?: number;
   referralProfile: ReferralProfile;
   nextPendingBooking: Booking | null;
+  bookings?: Booking[];
   onCopyText: (text: string, label?: string) => void;
 }
 
@@ -37,12 +42,14 @@ export function HomeScreen({
   onToggleLanguage,
   onNavigate,
   onSelectService,
-  onOpenDaniel,
   onOpenLiveVoice,
+  onOpenAssistant,
+  onOpenVideoPlayer,
   liveOnlineCount = 1,
   liveUnreadCount = 0,
   referralProfile,
   nextPendingBooking,
+  bookings = [],
   onCopyText,
 }: HomeScreenProps) {
   const shop = BarbershopCatalog.flagshipLocations[0];
@@ -51,8 +58,8 @@ export function HomeScreen({
   const handleShareReferral = async () => {
     const shareText = t(
       language,
-      `Usa mi código ${referralProfile.inviteCode} en Catrin Men's Barbershop y obtén -$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD en tu cita.`,
-      `Use my code ${referralProfile.inviteCode} at Catrin Men's Barbershop for -$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD off your booking.`
+      `Usa mi código ${referralProfile.inviteCode} en Catrin Men's Barbershop y obtén -$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN en tu cita.`,
+      `Use my code ${referralProfile.inviteCode} at Catrin Men's Barbershop for -$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN off your booking.`
     );
     if (navigator.share) {
       try {
@@ -135,6 +142,17 @@ export function HomeScreen({
 
               <button
                 type="button"
+                onClick={onOpenVideoPlayer}
+                className="inline-flex items-center gap-2 rounded-xl border border-catrin-gold/45 bg-catrin-ink/85 px-4 py-3 text-sm font-semibold text-catrin-gold-light transition hover:border-catrin-gold hover:bg-catrin-gold/15"
+              >
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-catrin-gold/25 text-catrin-gold-light">
+                  <Play className="ml-0.5 h-3 w-3 fill-current" />
+                </span>
+                <span>{t(language, 'Reproducir video', 'Play Video')}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => onNavigate('studio')}
                 className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-catrin-ink/80 px-4 py-3 text-sm font-medium text-catrin-cream transition hover:border-catrin-gold/45"
               >
@@ -181,6 +199,20 @@ export function HomeScreen({
                 <p className="mt-0.5 text-catrin-muted">Benito Juárez, 83554 Puerto Peñasco, Son.</p>
               </div>
             </a>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+              <a
+                href={`tel:${shop.phone.replace(/\s+/g, '')}`}
+                className="font-mono font-semibold text-catrin-cream transition hover:text-catrin-gold-light tabular-nums"
+              >
+                {shop.phone}
+              </a>
+              <PhoneWidget
+                phone={shop.phone}
+                language={language}
+                onCopyText={onCopyText}
+                compact
+              />
+            </div>
           </div>
         </div>
       </section>
@@ -198,11 +230,19 @@ export function HomeScreen({
           </div>
           <button
             type="button"
-            onClick={() => onOpenDaniel(t(language, '¿Qué servicio me recomiendas según mi estilo?', 'Which service do you recommend for my style?'))}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-catrin-gold-bright hover:text-catrin-gold-light"
+            onClick={() =>
+              onOpenAssistant(
+                t(
+                  language,
+                  '¿Qué servicio y barbero me recomiendas según mi estilo?',
+                  'Which service and barber do you recommend for my style?'
+                )
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-xl border border-catrin-gold/35 bg-catrin-gold/10 px-3 py-1.5 text-xs font-semibold text-catrin-gold-light transition hover:border-catrin-gold/60 hover:bg-catrin-gold/20"
           >
             <Sparkles className="h-3.5 w-3.5" />
-            {t(language, 'Pedir consejo a Daniel', 'Ask Daniel for advice')}
+            <span>{t(language, 'Asistente IA', 'Ask AI Assistant')}</span>
           </button>
         </div>
 
@@ -223,7 +263,7 @@ export function HomeScreen({
                 <div className="absolute inset-0 bg-gradient-to-t from-catrin-panel via-transparent to-transparent" />
                 <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between">
                   <span className="rounded-lg border border-catrin-gold/35 bg-catrin-ink/85 px-2.5 py-1 text-xs font-semibold text-catrin-gold-light tabular-nums">
-                    ${svc.priceUsd} USD
+                    ${svc.priceMxn} MXN
                   </span>
                   <span className="rounded-lg border border-white/15 bg-catrin-ink/85 px-2 py-1 text-[11px] text-catrin-warm tabular-nums">
                     {svc.durationLabel}
@@ -272,15 +312,15 @@ export function HomeScreen({
             <h3 className="mt-3 font-display text-xl text-catrin-cream">
               {t(
                 language,
-                `Regala -$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} y gana +${BarbershopCatalog.REFERRAL_POINTS_EARNED} pts`,
-                `Gift -$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} & earn +${BarbershopCatalog.REFERRAL_POINTS_EARNED} pts`
+                `Regala -$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN y gana +${BarbershopCatalog.REFERRAL_POINTS_EARNED} pts`,
+                `Gift -$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN & earn +${BarbershopCatalog.REFERRAL_POINTS_EARNED} pts`
               )}
             </h3>
             <p className="mt-1.5 text-xs leading-relaxed text-catrin-muted">
               {t(
                 language,
-                `Comparte tu código personal. Al juntar ${BarbershopCatalog.POINTS_REDEMPTION_COST} pts canjeas -$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD en tu cita.`,
-                `Share your invite code. Collect ${BarbershopCatalog.POINTS_REDEMPTION_COST} pts to redeem -$${BarbershopCatalog.REFERRAL_DISCOUNT_USD} USD off any cut.`
+                `Comparte tu código personal. Al juntar ${BarbershopCatalog.POINTS_REDEMPTION_COST} pts canjeas -$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN en tu cita.`,
+                `Share your invite code. Collect ${BarbershopCatalog.POINTS_REDEMPTION_COST} pts to redeem -$${BarbershopCatalog.REFERRAL_DISCOUNT_MXN} MXN off any cut.`
               )}
             </p>
           </div>
@@ -445,6 +485,9 @@ export function HomeScreen({
         </div>
       </section>
 
+      {/* Recharts Monthly Appointment Volume & Requested Services Analytics */}
+      <ShopAnalyticsChart language={language} bookings={bookings} />
+
       {/* Top Reviews */}
       <section className="space-y-4">
         <div className="flex items-end justify-between">
@@ -497,7 +540,7 @@ export function HomeScreen({
             {language === 'ES' ? shop.amenitiesEs : shop.amenitiesEn}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
             onClick={() => onNavigate('contact')}
@@ -505,12 +548,12 @@ export function HomeScreen({
           >
             {t(language, 'Mapa y contacto', 'Map & Contact')}
           </button>
-          <a
-            href={`tel:${shop.phone.replace(/\s+/g, '')}`}
-            className="rounded-xl border border-white/15 bg-catrin-elevated px-4 py-2.5 text-xs font-semibold text-catrin-cream transition hover:border-catrin-gold/40"
-          >
-            {shop.phone}
-          </a>
+          <PhoneWidget
+            phone={shop.phone}
+            language={language}
+            onCopyText={onCopyText}
+            showNumber
+          />
         </div>
       </section>
     </div>
